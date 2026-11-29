@@ -34,15 +34,15 @@ function chipText(e) {
   if (e.phase === 'campaign' && e.current) {
     const voting = now >= e.current.voteAt;
     chip.classList.toggle('live', true);
-    if (voting) return narrow ? 'VOTING' : `VOTING ${e.current.voted}/${Object.keys(names).length || '…'}`;
+    if (voting) return narrow ? 'Voting' : `Voting ${e.current.voted}/${Object.keys(names).length || '…'}`;
     const ms = e.current.voteAt - now;
-    if (mid && ms >= 3600e3) return `VOTE ${Math.floor(ms / 3600e3)}H`;
-    return narrow || mid ? `VOTE ${left(ms).toUpperCase()}` : `ELECTION · VOTE IN ${left(e.current.voteAt - now).toUpperCase()}`;
+    if (mid && ms >= 3600e3) return `Vote ${Math.floor(ms / 3600e3)}H`;
+    return narrow || mid ? `Vote ${left(ms)}` : `Election · Vote in ${left(e.current.voteAt - now)}`;
   }
   chip.classList.toggle('live', false);
   const mayor = names[e.office?.mayor] || 'the mayor';
-  if (!e.n && e.nextCampaignAt) return narrow || mid ? 'ELECTION' : `ELECTION · OPENS IN ${left(e.nextCampaignAt - now).toUpperCase()}`;
-  return narrow ? 'MAYOR' : `MAYOR ${mayor.toUpperCase()}`;
+  if (!e.n && e.nextCampaignAt) return narrow || mid ? 'Election' : `Election · Opens in ${left(e.nextCampaignAt - now)}`;
+  return narrow ? 'Mayor' : `Mayor ${mayor}`;
 }
 
 // ---------- Panel ----------
@@ -103,10 +103,10 @@ function render() {
   const voting = e.phase === 'campaign' && cur && now >= cur.voteAt;
   const done = cur?.result;
   $('#vote-sub').textContent = !e.n
-    ? (e.nextCampaignAt ? `FIRST CAMPAIGN OPENS IN ${left(e.nextCampaignAt - now).toUpperCase()}` : 'WAITING FOR THE TOWN HALL')
+    ? (e.nextCampaignAt ? `First campaign opens in ${left(e.nextCampaignAt - now)}` : 'Waiting for the town hall')
     : e.phase === 'campaign'
-      ? (voting ? `ELECTION ${cur.n} · POLLS OPEN · ${cur.voted} VOTED` : `ELECTION ${cur.n} · CAMPAIGN · VOTE IN ${left(cur.voteAt - now).toUpperCase()}`)
-      : `ELECTION ${cur?.n ?? e.n} DECIDED · NEXT CAMPAIGN IN ${left(e.nextCampaignAt - now).toUpperCase()}`;
+      ? (voting ? `Election ${cur.n} · Polls open · ${cur.voted} voted` : `Election ${cur.n} · Campaign · Vote in ${left(cur.voteAt - now)}`)
+      : `Election ${cur?.n ?? e.n} decided · Next campaign in ${left(e.nextCampaignAt - now)}`;
 
   // Who's in office, and the rules they set
   const o = e.office;
@@ -126,9 +126,9 @@ function render() {
         const v = cur.tally?.[c.id] || 0;
         const won = done && done.winner === c.id;
         return `<div class="vote-cand${won ? ' won' : ''}">
-          <div class="vote-who"><button class="vote-name" type="button" data-profile="${esc(c.id)}">${esc(c.name)}</button>${c.incumbent && !won ? `<span class="mono vote-tag">${done ? 'OUTGOING MAYOR' : 'MAYOR'}</span>` : ''}${won ? `<span class="mono vote-tag win">${c.incumbent ? 'RE-ELECTED' : 'ELECTED'}</span>` : ''}</div>
+          <div class="vote-who"><button class="vote-name" type="button" data-profile="${esc(c.id)}">${esc(c.name)}</button>${c.incumbent && !won ? `<span class="mono vote-tag">${done ? 'Outgoing mayor' : 'Mayor'}</span>` : ''}${won ? `<span class="mono vote-tag win">${c.incumbent ? 'Re-elected' : 'Elected'}</span>` : ''}</div>
           <p class="vote-pitch">“${esc(c.pitch)}”</p>
-          <p class="mono vote-plat">TAX ${c.tax} · FINE ${c.fine} · ${esc((FOCUS[c.focus] || c.focus).toUpperCase())}</p>
+          <p class="mono vote-plat">Tax ${c.tax} · Fine ${c.fine} · ${esc((FOCUS[c.focus] || c.focus))}</p>
           ${showCount ? `<div class="vote-bar"><i style="width:${(v / total) * 100}%"${v === lead && v ? ' class="lead"' : ''}></i></div><p class="mono vote-n">${v} vote${v === 1 ? '' : 's'}</p>` : ''}
           ${why(c.decision, 'why they run')}
         </div>`;

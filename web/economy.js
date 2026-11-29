@@ -11,7 +11,7 @@ const ITEMS = [
   { id: 'ore', label: 'Ore', color: '#199e70' },
   { id: 'grain', label: 'Grain', color: '#c98500' },
 ];
-const RANGES = [{ id: '24h', label: '24H', ms: 864e5 }, { id: '3d', label: '3D', ms: 3 * 864e5 }, { id: 'all', label: 'ALL', ms: Infinity }];
+const RANGES = [{ id: '24h', label: '24H', ms: 864e5 }, { id: '3d', label: '3D', ms: 3 * 864e5 }, { id: 'all', label: 'All', ms: Infinity }];
 
 const wrap = document.createElement('div');
 wrap.id = 'econ';
@@ -89,7 +89,7 @@ function visible() {
 function render() {
   wrap.querySelectorAll('[data-range]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.range === range)));
   const s = data.state, pts = visible();
-  $('#econ-sub').textContent = `DAY ${s.day} · ${s.agents.length} ANIMALS · LIVE`;
+  $('#econ-sub').textContent = `Day ${s.day} · ${s.agents.length} animals · Live`;
   tiles(s);
   prices(pts);
   wallets(pts);

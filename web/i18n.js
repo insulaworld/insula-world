@@ -336,10 +336,15 @@ const cache = new Map();
 function tr(core) {
   if (cache.has(core)) return cache.get(core);
   let out = DICT[core];
+  // The interface now writes sentence case ("Sound off"); the dictionary was written in capitals ("SOUND OFF").
+  if (out === undefined && /[a-z]/.test(core)) out = DICT[core.toUpperCase()];
   if (out === undefined) {
-    for (const [re, fn] of P) {
-      const m = core.match(re);
-      if (m) { out = fn(m); if (out !== undefined) break; }
+    for (const c of /[a-z]/.test(core) ? [core, core.toUpperCase()] : [core]) {
+      for (const [re, fn] of P) {
+        const m = c.match(re);
+        if (m) { out = fn(m); if (out !== undefined) break; }
+      }
+      if (out !== undefined) break;
     }
   }
   // Composite labels like "RACCOON · FENCE · HERE SINCE DAY 9": translate piece by piece.

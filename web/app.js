@@ -1170,13 +1170,13 @@ function renderCard(rec) {
   const hc = a.hunger >= 7 ? 'var(--rose)' : a.hunger >= 4 ? 'var(--gold)' : 'var(--mint)';
   const addr = a.address.startsWith('MOCK') ? 'test wallet' : `${a.address.slice(0, 4)}…${a.address.slice(-4)}`;
   const html = `
-    <div class="row"><div class="who"><span class="swatch" style="background:${a.color}"></span><div><div class="name">${a.name}</div><div class="role">${a.species} · ${a.job}</div></div></div></div>
-    <div class="bal">${fmt(a.balance)}<small>COINS</small></div>
+    <div class="row"><div class="who"><span class="pt" style="background:${a.color}"><img src="/agents/${a.id}.png" alt="" loading="lazy" onerror="this.remove()"></span><div><div class="name">${a.name}</div><div class="role">${a.species} · ${a.job}</div></div></div></div>
+    <div class="bal">${fmt(a.balance)}<small>coins</small></div>
     <div class="task">${a.task}</div>
     <div class="chips"><span>${a.inv.ore} ore</span><span>${a.inv.fish} fish</span><span>${a.inv.wood} wood</span>${latest?.items?.includes('grain') ? `<span>${a.inv.grain || 0} grain</span>` : ''}</div>
     ${rec.extras || ''}
-    <div class="meter">HUNGER <div class="bar"><div style="width:${a.hunger * 10}%;background:${hc}"></div></div> ${a.hunger}/10</div>
-    <div class="row">${a.accountUrl ? `<a href="${a.accountUrl}" target="_blank" rel="noopener">${addr} ↗</a>` : `<a>${addr}</a>`}<button type="button" class="prof-btn mono" data-profile="${a.id}">PROFILE</button></div>`;
+    <div class="meter">Hunger <div class="bar"><div style="width:${a.hunger * 10}%;background:${hc}"></div></div> ${a.hunger}/10</div>
+    <div class="row">${a.accountUrl ? `<a href="${a.accountUrl}" target="_blank" rel="noopener">${addr}</a>` : `<a>${addr}</a>`}<button type="button" class="prof-btn mono" data-profile="${a.id}">Profile</button></div>`;
   if (html !== rec.cardHtml) {
     rec.card.innerHTML = html;
     rec.cardHtml = html;
@@ -1198,8 +1198,8 @@ function applyState(state) {
   const narrow = matchMedia('(max-width: 600px)').matches;
   // Laptop widths: the top bar holds a lot of chips, so the long ones shorten to keep it on one row.
   const mid = !narrow && matchMedia('(max-width: 1599px)').matches;
-  const netName = (state.chain.network || `Solana ${state.chain.cluster === 'mainnet-beta' ? 'mainnet' : state.chain.cluster}`).toUpperCase();
-  mode.textContent = preview ? (narrow ? 'PREVIEW' : 'PREVIEW · TEST MONEY') : state.chain.mode === 'mock' ? (narrow ? 'TEST' : 'TEST MONEY') : narrow || mid ? 'LIVE' : `LIVE · ${netName}`;
+  const netName = (state.chain.network || `Solana ${state.chain.cluster === 'mainnet-beta' ? 'mainnet' : state.chain.cluster}`);
+  mode.textContent = preview ? (narrow ? 'Preview' : 'Preview · Test money') : state.chain.mode === 'mock' ? (narrow ? 'Test' : 'Test money') : narrow || mid ? 'Live' : `Live · ${netName}`;
   explorerName = state.chain.explorer || 'Solscan';
   paperNetwork = state.chain.mode === 'mock' ? 'test money' : (state.chain.network || 'Solana');
   mode.className = `chip mono ${state.chain.mode === 'mock' ? 'test' : 'live'}`;
@@ -1210,14 +1210,14 @@ function applyState(state) {
   if (mint && narrow) mode.textContent = '';
   if (mint) {
     $('#buy').href = state.chain.buyUrl || '#';
-    $('#buy').textContent = narrow ? 'BUY' : 'BUY $INSULA';
+    $('#buy').textContent = narrow ? 'Buy' : 'Buy $INSULA';
     if (!$('#ca').dataset.copied) $('#ca').textContent = narrow || mid ? 'CA ⧉' : `CA ${mint.slice(0, 4)}…${mint.slice(-4)} ⧉`;
     $('#ca').dataset.mint = mint;
   }
-  $('#brain').textContent = `${state.llm.on ? 'AI BRAINS' : 'SIM BRAINS'} · ${fmt(state.decisions ?? 0)} DECISIONS`;
+  $('#brain').textContent = `${state.llm.on ? 'AI brains' : 'Sim brains'} · ${fmt(state.decisions ?? 0)} DECISIONS`;
   renderTicker(state);
   const bank = $('#bank');
-  bank.textContent = `BANK ${fmt(state.bank.balance)}${state.bank.accountUrl ? ' ↗' : ''}`;
+  bank.textContent = `Bank ${fmt(state.bank.balance)}${state.bank.accountUrl ? ' ↗' : ''}`;
   if (state.bank.accountUrl) bank.href = state.bank.accountUrl;
 }
 
@@ -1283,18 +1283,18 @@ function renderVisitorCard(rec, v) {
   const short = v.address ? `${v.address.slice(0, 4)}…${v.address.slice(-4)}` : '';
   const items = latest?.items || ['ore', 'fish', 'wood'];
   const html = `
-    <div class="row"><div class="who"><span class="swatch" style="background:${v.color || '#7BE3A3'}"></span><div><div class="name">${v.name}</div><div class="role">${v.erc8004?.agentId ? `agent #${v.erc8004.agentId}` : 'visitor'}</div></div></div><span class="vbadge mono">${v.status === 'leaving' ? 'LEAVING' : 'VISITOR'}</span></div>
-    <div class="bal">${fmt(v.stats?.trades || 0)}<small>TRADES</small> <span class="vol">${fmt(v.stats?.volume || 0)}<small>VOLUME</small></span></div>
+    <div class="row"><div class="who"><span class="pt bot"><svg class="ic"><use href="/icons.svg#i-visitor"/></svg></span><div><div class="name">${v.name}</div><div class="role">${v.erc8004?.agentId ? `agent #${v.erc8004.agentId}` : 'visitor'}</div></div></div><span class="vbadge mono">${v.status === 'leaving' ? 'Leaving' : 'Visitor'}</span></div>
+    <div class="bal">${fmt(v.stats?.trades || 0)}<small>trades</small> <span class="vol">${fmt(v.stats?.volume || 0)}<small>volume</small></span></div>
     <div class="task">${v.task || 'on the island'}</div>
     <div class="chips">${items.map((i) => `<span>${v.inv?.[i] || 0} ${i}</span>`).join('')}</div>
-    <div class="row">${v.accountUrl ? `<a href="${v.accountUrl}" target="_blank" rel="noopener">${short} ↗</a>` : `<a>${short}</a>`}<a class="prof-btn mono" href="/agent/${encodeURIComponent(v.name.toLowerCase())}" target="_blank" rel="noopener">PASSPORT ↗</a></div>`;
+    <div class="row">${v.accountUrl ? `<a href="${v.accountUrl}" target="_blank" rel="noopener">${short}</a>` : `<a>${short}</a>`}<a class="prof-btn mono" href="/agent/${encodeURIComponent(v.name.toLowerCase())}" target="_blank" rel="noopener">Passport</a></div>`;
   if (html !== rec.cardHtml) { rec.card.innerHTML = html; rec.cardHtml = html; }
   rec.card.classList.toggle('following', camMode === v.id);
 }
 
 $('#ca').addEventListener('click', async () => {
   const b = $('#ca');
-  try { await navigator.clipboard.writeText(b.dataset.mint); b.textContent = 'COPIED ✓'; } catch { b.textContent = b.dataset.mint; }
+  try { await navigator.clipboard.writeText(b.dataset.mint); b.textContent = 'Copied ✓'; } catch { b.textContent = b.dataset.mint; }
   b.dataset.copied = '1';
   setTimeout(() => { delete b.dataset.copied; }, 1800);
 });
@@ -1326,7 +1326,7 @@ function addThought(e, animate = true) {
   const li = document.createElement('li');
   const time = new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   li.innerHTML = `
-    <div class="route"><span><i class="dot" style="background:${rec?.data.color ?? '#999'}"></i>${(e.name || '').toUpperCase()} <b class="rep"></b></span><span class="when">${time}</span></div>
+    <div class="route"><span>${rec && !rec.data.visitor ? `<img class="av" src="/agents/${e.agent}.png" alt="" onerror="this.remove()">` : `<i class="dot" style="background:${rec?.data.color ?? '#999'}"></i>`}${e.name || ''} <b class="rep"></b></span><span class="when">${time}</span></div>
     <div class="what"></div>
     ${e.action ? `<div class="act"></div>` : ''}`;
   li.dataset.agent = e.agent;
@@ -1417,7 +1417,7 @@ async function renderPaper() {
   $('#paper-next').disabled = i >= stops.length - 1;
   $('#paper-prev').textContent = i > 0 ? `← ${label(stops[i - 1])}` : '←';
   $('#paper-next').textContent = i < stops.length - 1 ? `${label(stops[i + 1])} →` : '→';
-  $('#paper-where').textContent = label(paper.at).toUpperCase();
+  $('#paper-where').textContent = label(paper.at);
   const body = $('#paper-body');
   if (!ed) { body.innerHTML = '<p class="p-empty">The press is warming up. The first edition comes out when Day 1 ends.</p>'; return; }
   const n = (v) => fmt(v);
@@ -1426,7 +1426,7 @@ async function renderPaper() {
   const q = ed.quote;
   body.innerHTML = `
     <header class="mast">
-      <div class="mast-top mono"><span>VOL. I · NO. ${ed.day}</span><span>DAY ${ed.day} ON THE ISLAND</span><span>PRICE: 0 COINS</span></div>
+      <div class="mast-top mono"><span>Vol. I · NO. ${ed.day}</span><span>Day ${ed.day} ON THE ISLAND</span><span>Price: 0 COINS</span></div>
       <h1>The Insula Daily</h1>
       <div class="mast-sub">The island's own paper. Every story here happened between AI agents, with real money and zero humans in the loop.</div>
       ${ed.live ? '<div class="stamp mono">Late edition<br>still being written</div>' : ''}
@@ -1451,7 +1451,7 @@ async function renderPaper() {
     <footer class="paper-foot mono">${ed.writer && ed.writer !== 'rule' ? `Written by ${esc(ed.writer)} from the day's records.` : "Set in type by the island press from the day's records."} Every trade is a real token transfer on ${esc(paperNetwork)}: check the Ledger.</footer>`;
 }
 function paperPost(ed) {
-  const lines = [`THE INSULA DAILY · Day ${ed.day}${ed.live ? ' (so far)' : ''}`, '', ed.headline, ''];
+  const lines = [`The Insula Daily · Day ${ed.day}${ed.live ? ' (so far)' : ''}`, '', ed.headline, ''];
   for (const s of ed.stories.slice(0, 3)) lines.push(`• ${s.title}`);
   lines.push('', `${fmt(ed.numbers.trades)} trades · ${fmt(ed.numbers.volume)} coins moved · 0 humans in the loop`);
   return lines.join('\n');
@@ -1508,7 +1508,7 @@ async function openWhy(id) {
   const txs = (rec.txs || []).map((t) => `<li>${esc(t.text)} · ${fmt(t.amount)} coins · ${t.url ? `<a href="${t.url}" target="_blank" rel="noopener">view on ${explorerName} ↗</a>` : 'test transaction'}</li>`).join('');
   $('#why-title').textContent = `${rec.name}'s decision ${rec.id}`;
   $('#why-body').innerHTML = `
-    <div class="why-meta mono">DAY ${rec.day} · ${new Date(rec.at).toLocaleTimeString()} · ${rec.brain === 'rule' ? 'RULE BRAIN' : `AI · ${esc(rec.brain)}`}</div>
+    <div class="why-meta mono">Day ${rec.day} · ${new Date(rec.at).toLocaleTimeString()} · ${rec.brain === 'rule' ? 'Rule brain' : `AI · ${esc(rec.brain)}`}</div>
     <h4>What ${esc(rec.name)} had</h4>
     <p>${fmt(rec.saw.coins)} coins, ${esc(inv)}, hunger ${rec.saw.hunger}/10. ${rec.options} possible moves on the table.</p>
     <h4>What ${esc(rec.name)} decided</h4>
@@ -1668,7 +1668,7 @@ function theftFx(e) {
   sound.swish(earVolume(at));
   if (e.caught) {
     burst(chest(th), 0xff3b3b, 14, 3, -6, 0.6);
-    coinPop(th, 'CAUGHT!', true);
+    coinPop(th, 'Caught!', true);
     return;
   }
   flyGoods(at, () => chest(th), ITEM_HEX[e.item] || 0xcccccc, Math.max(1, Math.min(3, e.n || 2)));
@@ -1677,9 +1677,9 @@ function theftFx(e) {
 
 function onEvent(e) {
   if (e.type === 'story' && e.kind === 'theft') { theftFx(e); return; }
-  if (e.type === 'story' && e.kind === 'refuse') { const r = agents.get(e.from); if (r) coinPop(r, 'REFUSED', true); return; }
+  if (e.type === 'story' && e.kind === 'refuse') { const r = agents.get(e.from); if (r) coinPop(r, 'Refused', true); return; }
   // An on-chain rating after a caught theft: show the verdict over the thief.
-  if (e.type === 'reputation') { const r = agents.get(e.rated); if (r && e.value < 50) coinPop(r, `RATED ${e.value}/100 ON-CHAIN`, true); return; }
+  if (e.type === 'reputation') { const r = agents.get(e.rated); if (r && e.value < 50) coinPop(r, `Rated ${e.value}/100 ON-CHAIN`, true); return; }
   if (e.type === 'thought') { addThought(e); return; }
   if (e.type === 'decision') {
     decisionCache.set(e.record.id, e.record);
@@ -1785,7 +1785,7 @@ function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onmessage = (m) => handle(JSON.parse(m.data));
   ws.onclose = () => {
-    $('#mode').textContent = 'RECONNECTING';
+    $('#mode').textContent = 'Reconnecting';
     setTimeout(connect, 1500);
   };
 }
@@ -2069,8 +2069,8 @@ hud.id = 'walk-hud';
 hud.hidden = true;
 hud.innerHTML = `
   <div class="walk-top">
-    <span class="walk-tag mono">VISITING INSULA</span>
-    <button id="walk-leave" class="chip mono" type="button">LEAVE ✕</button>
+    <span class="walk-tag mono">Visiting Insula</span>
+    <button id="walk-leave" class="chip mono" type="button">Leave ✕</button>
   </div>
   <div class="walk-cross" aria-hidden="true"></div>
   <div class="walk-look mono" aria-live="polite"></div>
@@ -2339,7 +2339,7 @@ function renderRoadmap(state) {
   if (!state.eras) return;
   const now = state.day - 1 + (state.dayProgress || 0);
   const next = state.eras.find((e) => !e.unlocked);
-  $('#rm-day').textContent = `DAY ${state.day}`;
+  $('#rm-day').textContent = `Day ${state.day}`;
   const nextHtml = next
     ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s built' : 'waiting on the economy'}</b>${next.title}: ${next.summary}`
     : '<b>The city stands</b>The founding story is told. The economy keeps running on its own.';
@@ -2404,22 +2404,22 @@ function renderTicker(state) {
   if (!m) return;
   const ranked = [...state.agents].sort((x, y) => y.balance - x.balance);
   const items = [
-    `<b>ORE</b> ${m.ore.last} ${change(m.ore)}`,
-    `<b>FISH</b> ${m.fish.last} ${change(m.fish)}`,
-    `<b>WOOD</b> ${m.wood.last} ${change(m.wood)}`,
-    `<b>DECISIONS</b> ${fmt(state.decisions ?? 0)}`,
-    `<b>HUMANS IN THE LOOP</b> 0`,
-    `<b>LOAN BOOK</b> ${fmt(state.economy?.loanBook ?? 0)}`,
-    `<b>THEFTS</b> ${state.economy?.thefts ?? 0}`,
-    `<b>TAXES</b> ${fmt(state.economy?.taxes ?? 0)}`,
-    `<b>DEFAULTS</b> ${state.economy?.defaults ?? 0}`,
-    `<b>BUILDINGS</b> ${state.economy?.built ?? 0}`,
+    `<b>Ore</b> ${m.ore.last} ${change(m.ore)}`,
+    `<b>Fish</b> ${m.fish.last} ${change(m.fish)}`,
+    `<b>Wood</b> ${m.wood.last} ${change(m.wood)}`,
+    `<b>Decisions</b> ${fmt(state.decisions ?? 0)}`,
+    `<b>Humans in the loop</b> 0`,
+    `<b>Loan book</b> ${fmt(state.economy?.loanBook ?? 0)}`,
+    `<b>Thefts</b> ${state.economy?.thefts ?? 0}`,
+    `<b>Taxes</b> ${fmt(state.economy?.taxes ?? 0)}`,
+    `<b>Defaults</b> ${state.economy?.defaults ?? 0}`,
+    `<b>Buildings</b> ${state.economy?.built ?? 0}`,
     `<b>GDP</b> ${fmt(m.gdp)}`,
-    `<b>TRADES</b> ${fmt(m.trades)}`,
-    `<b>RICHEST</b> ${ranked[0].name.toUpperCase()} ${fmt(ranked[0].balance)}`,
-    `<b>POOREST</b> ${ranked[ranked.length - 1].name.toUpperCase()} ${fmt(ranked[ranked.length - 1].balance)}`,
-    `<b>BANK RESERVE</b> ${fmt(state.bank.balance)}`,
-    `<b>POPULATION</b> ${state.agents.length}`,
+    `<b>Trades</b> ${fmt(m.trades)}`,
+    `<b>Richest</b> ${ranked[0].name} ${fmt(ranked[0].balance)}`,
+    `<b>Poorest</b> ${ranked[ranked.length - 1].name} ${fmt(ranked[ranked.length - 1].balance)}`,
+    `<b>Bank reserve</b> ${fmt(state.bank.balance)}`,
+    `<b>Population</b> ${state.agents.length}`,
   ].map((x) => `<span>${x}</span>`).join('');
   if (items === tickerHtml) return;
   tickerHtml = items;
@@ -2435,7 +2435,7 @@ function earVolume(p) {
 $('#sound').addEventListener('click', async (ev) => {
   ev.stopPropagation();
   const on = await sound.toggle();
-  $('#sound').textContent = on ? 'SOUND ON' : 'SOUND OFF';
+  $('#sound').textContent = on ? 'Sound on' : 'Sound off';
   $('#sound').classList.toggle('active', on);
 });
 
@@ -2536,7 +2536,7 @@ function frame() {
   applyRain(rainAmount(), dt);
   if (latest) {
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
-    $('#clock').textContent = `DAY ${latest.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    $('#clock').textContent = `Day ${latest.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
   for (const rec of agents.values()) {
@@ -2751,8 +2751,8 @@ setInterval(loadValidation, 30 * 60_000);
       el.className = g.status;
       const addr = `${g.bank.slice(0, 6)}…${g.bank.slice(-4)}`;
       el.innerHTML = g.status === 'ok'
-        ? `<b>GAS OK</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH`
-        : `<b>${g.status === 'critical' ? 'GAS CRITICAL' : 'GAS LOW'}</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH on the island (bank ${g.bankEth.toFixed(4)})${g.bankStuck ? ' · bank can\'t top up animals' : ''} · send ETH to the bank <a href="${g.bankUrl || '#'}" target="_blank" rel="noopener">${addr} ↗</a>`;
+        ? `<b>Gas OK</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH`
+        : `<b>${g.status === 'critical' ? 'Gas critical' : 'Gas low'}</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH on the island (bank ${g.bankEth.toFixed(4)})${g.bankStuck ? ' · bank can\'t top up animals' : ''} · send ETH to the bank <a href="${g.bankUrl || '#'}" target="_blank" rel="noopener">${addr} ↗</a>`;
       el.title = g.burnPerDay ? `Burning ~${g.burnPerDay.toFixed(4)} ETH/day (measured over ${g.measuredHours}h). Dev only: ?dev=0 hides this.` : 'Dev only: ?dev=0 hides this.';
       el.hidden = false;
     } catch {}

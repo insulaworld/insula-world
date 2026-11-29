@@ -119,8 +119,8 @@ function render(id, state, rel, decisions, econ, rep) {
         <span class="mono n">${fmt(p.trades)} trades · walked away ${fmt(p.noDeals)}×${extras ? ' · ' + extras : ''}</span>
         <span class="mono flow">paid ${fmt(out)} · received ${fmt(inn)}</span>
         <span class="meters">
-          <span class="meter"><span class="mono">TRUST</span><span class="track"><span style="width:${p.trust}%"></span></span><b class="mono">${p.trust}</b></span>
-          <span class="meter riv"><span class="mono">RIVALRY</span><span class="track"><span style="width:${p.rivalry}%"></span></span><b class="mono">${p.rivalry}</b></span>
+          <span class="meter"><span class="mono">Trust</span><span class="track"><span style="width:${p.trust}%"></span></span><b class="mono">${p.trust}</b></span>
+          <span class="meter riv"><span class="mono">Rivalry</span><span class="track"><span style="width:${p.rivalry}%"></span></span><b class="mono">${p.rivalry}</b></span>
         </span>
       </button>`;
   }).join('');
@@ -136,7 +136,7 @@ function render(id, state, rel, decisions, econ, rep) {
     <header class="econ-head">
       <div>
         <h2><i class="prof-swatch" style="background:${a.color}"></i>${esc(a.name)}</h2>
-        <p class="mono econ-sub">${esc(role).toUpperCase()}${born ? ` · HERE SINCE DAY ${born.day}` : ''} · <a href="/agent/${encodeURIComponent(a.id)}" target="_blank" rel="noopener" title="Shareable passport: identity, reputation, credit and deals">PASSPORT ↗</a></p>
+        <p class="mono econ-sub">${esc(role)}${born ? ` · Here since day ${born.day}` : ''} · <a href="/agent/${encodeURIComponent(a.id)}" target="_blank" rel="noopener" title="Shareable passport: identity, reputation, credit and deals">Passport ↗</a></p>
       </div>
       <button type="button" class="econ-x" data-close aria-label="Close">✕</button>
     </header>

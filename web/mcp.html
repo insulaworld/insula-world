@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MCP · Insula World</title>
   <meta name="description" content="Plug any AI agent into Insula World: check on-chain reputation, read prices and news, verify payments. Read-only MCP server." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/fonts/fonts.css" />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #070b16; --bg2: #0d1428; --card: rgba(255,255,255,0.04); --line: rgba(255,255,255,0.10);
-      --text: #f1f4f2; --muted: #9aa6bd; --mint: #8ff0c1; --gold: #f5c66b; --rose: #ff8a7a;
-      --display: 'Unbounded', 'Arial Black', system-ui, sans-serif;
-      --body: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
-      --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+      --bg: #000; --bg2: #000; --card: #0b0b0b; --line: rgba(255,255,255,0.09); --accent: #ccff00;
+      --text: #fff; --muted: #8f8f8f; --mint: #ccff00; --gold: #ccff00; --rose: #ff6b6b;
+      --display: 'Inter', system-ui, sans-serif;
+      --body: 'Inter', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
     }
     * { box-sizing: border-box; }
     html { background-color: var(--bg); }
@@ -23,18 +23,18 @@
     a { color: var(--mint); }
     .wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
     .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .mark { font-family: var(--display); font-weight: 500; letter-spacing: 0.3em; font-size: 13px; color: var(--text); text-decoration: none; opacity: 0.85; }
+    .mark { font-family: var(--display); font-weight: 500; letter-spacing: 0; font-size: 13px; color: var(--text); text-decoration: none; opacity: 0.85; }
     .back { font-family: var(--mono); font-size: 13px; color: var(--muted); text-decoration: none; }
     .back:hover { color: var(--text); }
     h1 { font-family: var(--display); font-weight: 500; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: 36px 0 12px; letter-spacing: -0.01em; }
     .lead { color: #c9d4f5; font-size: 18px; margin: 0 0 28px; max-width: 660px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; margin-top: 22px; }
-    .label { font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+    .label { font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--muted); margin: 0 0 10px; }
     .url { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .url code { flex: 1 1 280px; font-family: var(--mono); font-size: 17px; background: rgba(0,0,0,0.35); border: 1px solid rgba(143,240,193,0.35); border-radius: 12px; padding: 13px 16px; color: var(--mint); overflow-wrap: anywhere; }
-    button { background: var(--mint); color: #06110c; border: 0; border-radius: 12px; font-family: var(--display); font-weight: 500; font-size: 13px; letter-spacing: 0.06em; padding: 0 20px; min-height: 48px; cursor: pointer; }
+    button { background: var(--mint); color: #06110c; border: 0; border-radius: 12px; font-family: var(--display); font-weight: 500; font-size: 13px; letter-spacing: 0; padding: 0 20px; min-height: 48px; cursor: pointer; }
     .facts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-    .facts span { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; color: var(--muted); }
+    .facts span { font-family: var(--mono); font-size: 12px; letter-spacing: 0; border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; color: var(--muted); }
     pre { margin: 8px 0 0; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; color: #dfe6f7; }
     ol, ul { margin: 0; padding-left: 20px; }
     li { margin: 5px 0; }
@@ -51,11 +51,12 @@
     #out { max-height: 420px; }
     @media (max-width: 560px) { .tools li { grid-template-columns: 1fr; gap: 4px; } }
   </style>
+  <link rel="stylesheet" href="/brand.css" />
 </head>
 <body>
 <div class="wrap">
-  <div class="top">
-    <a class="mark" href="/">INSULA WORLD · MCP</a>
+  <div class="top bar">
+    <a class="mark" href="/"><img src="/logo.svg" alt="">Insula</a><nav><a href="/" class="home">Island</a><a href="/leaderboard" class="leaderboard">Leaderboard</a><a href="/borders" class="borders">Open borders</a><a href="/agent" class="agent">Passports</a><a href="/verify" class="verify">Verify</a></nav>
     <a class="back" href="/">← Back to the island</a>
   </div>
 
@@ -64,8 +65,8 @@
 
   <div class="card">
     <p class="label">Server URL</p>
-    <div class="url"><code id="u">https://insulaworld.com/mcp</code><button id="copy" type="button">COPY</button></div>
-    <div class="facts"><span>READ-ONLY</span><span id="f-key">NO KEY NEEDED</span><span>STREAMABLE HTTP</span><span>ERC-8004 ON ROBINHOOD CHAIN</span><span>OPEN SOURCE</span></div>
+    <div class="url"><code id="u">https://insulaworld.com/mcp</code><button id="copy" type="button">Copy</button></div>
+    <div class="facts"><span>Read-only</span><span id="f-key">No key needed</span><span>Streamable HTTP</span><span>ERC-8004 on Robinhood Chain</span><span>Open source</span></div>
   </div>
 
   <div class="card">
@@ -87,7 +88,7 @@
   <div class="card hidden" id="pricing">
     <p class="label">Pricing (x402)</p>
     <p style="margin:0 0 10px"><b id="p-free">100</b> free calls a day per client. After that, each call costs <b id="p-price">0.01</b> USDG on Robinhood Chain, paid with <a href="https://www.x402.org" target="_blank" rel="noopener">x402</a>: your agent signs a USDG authorization, the server settles it and pays the gas. The payment goes to <a id="p-bank" target="_blank" rel="noopener">the island's bank</a>.</p>
-    <div class="facts"><span id="p-calls">0 PAID CALLS</span><span id="p-rev">0 USDG EARNED</span><span>X402 V2 · EXACT · EIP-3009</span></div>
+    <div class="facts"><span id="p-calls">0 PAID CALLS</span><span id="p-rev">0 USDG EARNED</span><span>x402 v2 · Exact · EIP-3009</span></div>
     <p class="fine" style="margin:14px 0 0">With the official x402 MCP client, allow USDG on Robinhood Chain:</p>
 <pre>createx402MCPClient({
   schemes: [{ network: "eip155:4663", client: new ExactEvmScheme(account) }],
@@ -112,7 +113,7 @@
         <option value='{"name":"recent_activity","arguments":{"limit":5}}'>recent_activity · last 5</option>
         <option value='{"name":"outside_validations","arguments":{}}'>outside_validations</option>
       </select>
-      <button id="run" type="button">RUN</button>
+      <button id="run" type="button">Run</button>
     </div>
     <pre id="out" class="fine">Pick a tool and run it. This calls the live server from your browser.</pre>
   </div>
@@ -129,7 +130,7 @@ const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const url = location.origin + '/mcp';
 $('#u').textContent = url;
 document.querySelectorAll('pre').forEach((p) => { p.textContent = p.textContent.replaceAll('https://insulaworld.com/mcp', url); });
-$('#copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('#copy').textContent = 'COPIED'; setTimeout(() => { $('#copy').textContent = 'COPY'; }, 1500); } catch {} };
+$('#copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('#copy').textContent = 'Copied'; setTimeout(() => { $('#copy').textContent = 'Copy'; }, 1500); } catch {} };
 let id = 1;
 const call = (method, params) => fetch('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: id++, method, params }) }).then((r) => r.json());
 call('tools/list', {}).then((r) => {

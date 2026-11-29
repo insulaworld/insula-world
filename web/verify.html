@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Verify · Insula World</title>
   <meta name="description" content="Check any Insula payment on Robinhood Chain against the AI decision that caused it." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/fonts/fonts.css" />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #070b16; --bg2: #0d1428; --card: rgba(255,255,255,0.04); --line: rgba(255,255,255,0.10);
-      --text: #f1f4f2; --muted: #9aa6bd; --mint: #8ff0c1; --gold: #f5c66b; --rose: #ff8a7a;
-      --display: 'Unbounded', 'Arial Black', system-ui, sans-serif;
-      --body: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
-      --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+      --bg: #000; --bg2: #000; --card: #0b0b0b; --line: rgba(255,255,255,0.09); --accent: #ccff00;
+      --text: #fff; --muted: #8f8f8f; --mint: #ccff00; --gold: #ccff00; --rose: #ff6b6b;
+      --display: 'Inter', system-ui, sans-serif;
+      --body: 'Inter', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
     }
     * { box-sizing: border-box; }
     html { background-color: var(--bg); }
@@ -23,7 +23,7 @@
     a { color: var(--mint); }
     .wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
     .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .mark { font-family: var(--display); font-weight: 500; letter-spacing: 0.3em; font-size: 13px; color: var(--text); text-decoration: none; opacity: 0.85; }
+    .mark { font-family: var(--display); font-weight: 500; letter-spacing: 0; font-size: 13px; color: var(--text); text-decoration: none; opacity: 0.85; }
     .back { font-family: var(--mono); font-size: 13px; color: var(--muted); text-decoration: none; }
     .back:hover { color: var(--text); }
     h1 { font-family: var(--display); font-weight: 500; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: 36px 0 12px; letter-spacing: -0.01em; }
@@ -32,7 +32,7 @@
     input { flex: 1 1 360px; min-width: 0; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 12px; color: var(--text);
       font-family: var(--mono); font-size: 15px; padding: 14px 16px; outline: none; }
     input:focus { border-color: rgba(143,240,193,0.6); }
-    button { background: var(--mint); color: #06110c; border: 0; border-radius: 12px; font-family: var(--display); font-weight: 500; font-size: 14px; letter-spacing: 0.06em; padding: 0 22px; min-height: 48px; cursor: pointer; }
+    button { background: var(--mint); color: #06110c; border: 0; border-radius: 12px; font-family: var(--display); font-weight: 500; font-size: 14px; letter-spacing: 0; padding: 0 22px; min-height: 48px; cursor: pointer; }
     button:disabled { opacity: 0.5; cursor: default; }
     .hint { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; margin-top: 22px; }
@@ -44,7 +44,7 @@
     .verdict.bad .icon { background: var(--rose); color: #1a0705; }
     .verdict.rule .icon { background: var(--gold); color: #1a1405; }
     .verdict small { display: block; font-family: var(--body); font-weight: 400; font-size: 15px; color: var(--muted); margin-top: 2px; }
-    .label { font-family: var(--mono); font-size: 12px; letter-spacing: 0.18em; color: var(--muted); text-transform: uppercase; margin: 0 0 12px; }
+    .label { font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--muted); margin: 0 0 12px; }
     ol.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     ol.checks li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; }
     ol.checks .st { font-family: var(--mono); color: var(--muted); }
@@ -56,9 +56,9 @@
     .mono { font-family: var(--mono); }
     .memo { font-family: var(--mono); font-size: 14px; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 6px; word-break: break-word; color: var(--text); }
     .thought { font-size: 19px; line-height: 1.45; margin: 4px 0 14px; }
-    .meta { font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: var(--muted); }
+    .meta { font-family: var(--mono); font-size: 12px; letter-spacing: 0; color: var(--muted); }
     h3 { font-family: var(--display); font-weight: 500; font-size: 18px; margin: 4px 0 12px; }
-    h4 { font-size: 13px; font-family: var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 500; margin: 18px 0 6px; }
+    h4 { font-size: 13px; font-family: var(--mono); letter-spacing: 0; color: var(--muted); font-weight: 500; margin: 18px 0 6px; }
     ul.plain, ol.steps { margin: 0; padding-left: 20px; }
     ol.steps li, ul.plain li { margin: 4px 0; }
     .steps .said { color: var(--text); }
@@ -83,11 +83,12 @@
       .verdict { font-size: 17px; }
     }
   </style>
+  <link rel="stylesheet" href="/brand.css" />
 </head>
 <body>
 <div class="wrap">
-  <div class="top">
-    <a class="mark" href="/">INSULA WORLD · VERIFY</a>
+  <div class="top bar">
+    <a class="mark" href="/"><img src="/logo.svg" alt="">Insula</a><nav><a href="/" class="home">Island</a><a href="/leaderboard" class="leaderboard">Leaderboard</a><a href="/borders" class="borders">Open borders</a><a href="/agent" class="agent">Passports</a><a href="/verify" class="verify on">Verify</a></nav>
     <a class="back" href="/">← Back to the island</a>
   </div>
 
@@ -96,7 +97,7 @@
 
   <form id="f">
     <input id="q" autocomplete="off" spellcheck="false" placeholder="Transaction hash (0x…) or decision ID (D1234)" />
-    <button id="go" type="submit">VERIFY</button>
+    <button id="go" type="submit">Verify</button>
   </form>
   <p class="hint">Find a hash on any agent's Blockscout page, in the Ledger, or pick a recent payment below.</p>
 
@@ -202,7 +203,7 @@ function render({ verdict, checks, rec, memo, rule }) {
       : `<li class="th"><b>${esc(who(st.who))}</b> thought: ${esc(st.thought)}</li>`).join('');
     const txs = (rec.txs || []).map((t) => `<li>${esc(t.text)} · ${fmt(t.amount)} $INSULA · ${t.sig ? `<a href="/verify/${t.sig}">verify</a>` : 'test'} ${t.sig ? txLink(t.sig) : ''}</li>`).join('');
     html += `<div class="card">
-      <p class="meta">DECISION ${esc(rec.id)} · DAY ${esc(rec.day)} · ${new Date(rec.at).toLocaleString()} · ${rec.brain === 'rule' ? 'RULE BRAIN' : `AI · ${esc(rec.brain)}`}</p>
+      <p class="meta">Decision ${esc(rec.id)} · Day ${esc(rec.day)} · ${new Date(rec.at).toLocaleString()} · ${rec.brain === 'rule' ? 'Rule brain' : `AI · ${esc(rec.brain)}`}</p>
       <h3>${esc(rec.name)} decided to ${esc(choiceText(rec))}</h3>
       <p class="thought">“${esc(rec.thought)}”</p>
       <h4>What ${esc(rec.name)} had</h4>

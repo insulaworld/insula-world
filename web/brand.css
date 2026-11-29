@@ -1,0 +1,31 @@
+/* Style A for the standalone pages (Verify, Leaderboard, Open Borders, passports, MCP): loaded after each page's own styles. */
+:root { color-scheme: dark; }
+html, body { background: #000 !important; background-image: none !important; -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11', 'ss01'; }
+body { font-family: var(--body); }
+a { color: #fff; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 3px; }
+.mono, code { font-family: var(--mono); }
+.wrap { max-width: 980px; padding-top: 0; }
+/* Top bar */
+.top.bar { position: sticky; top: 0; z-index: 20; margin: 0 -16px; padding: 14px 16px; background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.top.bar .mark { display: inline-flex; align-items: center; gap: 9px; font: 600 17px var(--body); letter-spacing: -0.02em; color: #fff; opacity: 1; text-decoration: none; }
+.top.bar .mark img { width: 22px; height: 22px; }
+.top.bar nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.top.bar nav a { font: 500 14px var(--body); color: #a8a8a8; text-decoration: none; padding: 7px 11px; border-radius: 9px; white-space: nowrap; }
+.top.bar nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
+.top.bar nav a.on { color: #fff; background: #1a1a1a; }
+.top.bar .back { display: none; }
+@media (max-width: 640px) { .top.bar nav a:not(.on):not(.home) { display: none; } }
+/* Type */
+h1 { font: 600 clamp(34px, 6vw, 56px)/1.04 var(--display) !important; letter-spacing: -0.045em !important; margin: 48px 0 14px !important; }
+h2 { font-family: var(--body); letter-spacing: -0.02em; }
+h3 { font: 600 18px var(--body); letter-spacing: -0.02em; }
+.lead { color: #9a9a9a !important; font-size: 18px; }
+.label, h4 { font: 600 15px var(--body) !important; color: #fff !important; letter-spacing: -0.01em !important; text-transform: none !important; }
+.meta, .hint, .fine, .detail { color: #8f8f8f; }
+/* Controls */
+input, select, textarea { background: #0d0d0d !important; border: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 12px !important; font-family: var(--body) !important; }
+input:focus { border-color: rgba(204, 255, 0, 0.6) !important; }
+button:not(.plain) { background: var(--accent, #ccff00); color: #000; font: 600 15px var(--body); letter-spacing: 0; border-radius: 12px; }
+/* Surfaces */
+.card, section.card, .panel { background: #0b0b0b; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 16px; }
+.top.bar > .nav, .top.bar > a:not(.mark) { display: none; }
