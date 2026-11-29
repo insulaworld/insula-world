@@ -264,6 +264,8 @@ function usageReport() {
   };
 }
 app.get('/api/usage', (_req, res) => res.json(usageReport()));
+// Gas watch for the dev-only alert (the page shows it only in dev mode: insulaworld.com/?dev=1).
+app.get('/api/gas', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json(chain.gasStatus?.() || { status: 'n/a' }); });
 
 // Economy log: one line a minute next to the save file (e.g. data/world.samples.jsonl), plus the latest
 // AI usage report (data/world.usage.json). Handy for spotting problems over a long run.

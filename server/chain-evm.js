@@ -77,6 +77,10 @@ export class EvmChain {
     // cost, which moves with Ethereum's gas price); this is the planning figure for gas top-ups.
     this.gasLimit = 150_000n;
     this.topups = 0;
+    // Gas watch: every fee paid (and any ETH sent off the island) in the last day, to estimate how long the
+    // island's ETH will last. Read by gasStatus() for the dev-only alert.
+    this.gasLog = [];
+    this.watchStarted = Date.now();
     // Gas ceiling: above this, payments wait for gas to calm down (the island slows instead of burning
     // the bank's ETH). Robinhood Chain's floor is 0.02 gwei; it spiked ~25x during the September rush.
     this.maxGasWei = BigInt(Math.round(Number(process.env.MAX_GAS_GWEI || cfg.maxGasGwei || 0.25) * 1e9));
@@ -108,10 +112,52 @@ export class EvmChain {
       const fixed = Object.keys(this.balances).filter((id) => Math.abs((before[id] ?? 0) - this.balances[id]) > 1e-9);
       if (fixed.length) console.warn(`[chain] resync corrected ${fixed.length} balance(s): ${fixed.map((id) => `${id} ${before[id]} -> ${this.balances[id]}`).join(', ')}`);
       this.resyncs = (this.resyncs || 0) + 1;
+      const g = this.gasStatus();
+      if (g.status !== 'ok') console.warn(`[gas] ${g.status.toUpperCase()}: ${g.islandEth.toFixed(5)} ETH on the island (bank ${g.bankEth.toFixed(5)}), ~${g.hoursLeft ?? '?'}h left. Send ETH to the bank ${g.bank}.`);
       return fixed;
     });
     this.queue = job.catch(() => {});
     return job;
+  }
+
+  #isIsland(addr) {
+    if (!this.islandAddrs) this.islandAddrs = new Set(Object.values(this.wallets).map((w) => w.address.toLowerCase()));
+    return this.islandAddrs.has(String(addr || '').toLowerCase());
+  }
+
+  #logGas(wei) {
+    const now = Date.now();
+    this.gasLog.push({ ts: now, wei });
+    while (this.gasLog.length && this.gasLog[0].ts < now - 86_400_000) this.gasLog.shift();
+  }
+
+  // How long the island's ETH lasts at the recent burn rate: all the ETH in island wallets (the bank tops the
+  // animals up, so their ETH counts too) over the gas spent per hour lately. ok / low (under 3 days) /
+  // critical (under 1 day, or the bank can't top anyone up any more).
+  gasStatus() {
+    const now = Date.now();
+    const wei = (x) => Number(x) / 1e18;
+    const total = Object.values(this.eth).reduce((a, b) => a + (b ?? 0n), 0n);
+    const bank = this.eth.bank ?? 0n;
+    const since = Math.max(this.watchStarted, now - 86_400_000);
+    const hours = (now - since) / 3_600_000;
+    const burnt = this.gasLog.reduce((a, e) => a + e.wei, 0n);
+    const perHour = hours >= 0.25 && burnt > 0n ? wei(burnt) / hours : null;
+    const hoursLeft = perHour ? wei(total) / perHour : null;
+    const cost = this.fee ? this.fee.max * this.gasLimit : null;
+    const bankStuck = cost !== null && bank < cost * 24n; // under 3 top-ups' worth
+    const status = bankStuck || (hoursLeft !== null && hoursLeft < 24) ? 'critical' : hoursLeft !== null && hoursLeft < 72 ? 'low' : 'ok';
+    return {
+      status,
+      hoursLeft: hoursLeft === null ? null : Math.round(hoursLeft * 10) / 10,
+      islandEth: wei(total), bankEth: wei(bank),
+      burnPerDay: perHour === null ? null : perHour * 24,
+      measuredHours: Math.round(hours * 10) / 10,
+      bankStuck,
+      bank: this.wallets.bank.address,
+      bankUrl: this.explorer ? `${this.explorer}/address/${this.wallets.bank.address}` : null,
+      network: this.network || null,
+    };
   }
 
   addressOf(id) { return this.wallets[id]?.address ?? (isAddress(id) ? getAddress(id) : undefined); }
@@ -172,8 +218,10 @@ export class EvmChain {
       const rcpt = await this.#receipt(hash);
       if (!rcpt) throw new Error(`payment not confirmed after 2 minutes: ${hash}`);
       if (rcpt.status !== 1) throw new Error(`transaction failed: ${hash}`);
-      const spent = rcpt.gasUsed * (rcpt.gasPrice ?? 0n) + (req.value ?? 0n);
+      const fee = rcpt.gasUsed * (rcpt.gasPrice ?? 0n);
+      const spent = fee + (req.value ?? 0n);
       this.eth[id] = (this.eth[id] ?? 0n) - spent;
+      this.#logGas(fee + (req.value && !this.#isIsland(req.to) ? req.value : 0n));
       return rcpt.hash;
     } catch (e) {
       delete this.nonces[id]; // re-read the nonce next time, whatever happened

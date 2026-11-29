@@ -654,3 +654,12 @@ a#valid-link:hover { filter: brightness(1.08); }
 
 /* Wide screens: slightly narrower cast cards, so more of the cast fits before the row scrolls */
 @media (min-width: 1400px) { .card { width: 192px; } }
+
+/* Dev-only gas alert (?dev=1) */
+#gaswatch { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 40; font: 500 11px var(--mono); letter-spacing: 0.12em; padding: 8px 14px; border-radius: 999px; background: rgba(13, 10, 32, 0.85); border: 1px solid rgba(143, 240, 193, 0.4); color: #cfeee0; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
+#gaswatch b { font-weight: 500; color: var(--mint); }
+#gaswatch a { color: inherit; }
+#gaswatch.low { border-color: rgba(245, 198, 107, 0.8); background: rgba(70, 48, 8, 0.92); color: #ffe7b0; }
+#gaswatch.low b { color: var(--gold); }
+#gaswatch.critical { border: 2px solid #ff6b6b; background: rgba(120, 14, 14, 0.96); color: #fff; font-size: 12px; padding: 11px 18px; white-space: normal; text-align: center; max-width: min(720px, calc(100vw - 32px)); box-shadow: 0 0 30px rgba(255, 80, 80, 0.45); }
+#gaswatch.critical b { color: #ffd0d0; animation: pulse 1.2s ease-in-out infinite; }

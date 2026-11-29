@@ -2726,3 +2726,37 @@ async function loadValidation() {
 }
 loadValidation();
 setInterval(loadValidation, 30 * 60_000);
+
+// Dev-only gas alert. Turn on with insulaworld.com/?dev=1 (remembered in this browser), off with ?dev=0.
+// Visitors never see it. Shows a small gas chip, and a red bar when the island's ETH for gas is running low.
+(function gasWatch() {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.has('dev')) {
+      if (q.get('dev') === '0') localStorage.removeItem('insula-dev'); else localStorage.setItem('insula-dev', '1');
+      q.delete('dev');
+      history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+    }
+    if (localStorage.getItem('insula-dev') !== '1') return;
+  } catch { return; }
+  const el = document.createElement('div');
+  el.id = 'gaswatch';
+  el.hidden = true;
+  document.body.appendChild(el);
+  const left = (h) => (h === null ? 'measuring' : h >= 48 ? `~${Math.round(h / 24)} days left` : `~${Math.round(h)}h left`);
+  async function check() {
+    try {
+      const g = await fetch('/api/gas', { cache: 'no-store' }).then((r) => r.json());
+      if (g.status === 'n/a') { el.hidden = true; return; }
+      el.className = g.status;
+      const addr = `${g.bank.slice(0, 6)}…${g.bank.slice(-4)}`;
+      el.innerHTML = g.status === 'ok'
+        ? `<b>GAS OK</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH`
+        : `<b>${g.status === 'critical' ? 'GAS CRITICAL' : 'GAS LOW'}</b> · ${left(g.hoursLeft)} · ${g.islandEth.toFixed(4)} ETH on the island (bank ${g.bankEth.toFixed(4)})${g.bankStuck ? ' · bank can\'t top up animals' : ''} · send ETH to the bank <a href="${g.bankUrl || '#'}" target="_blank" rel="noopener">${addr} ↗</a>`;
+      el.title = g.burnPerDay ? `Burning ~${g.burnPerDay.toFixed(4)} ETH/day (measured over ${g.measuredHours}h). Dev only: ?dev=0 hides this.` : 'Dev only: ?dev=0 hides this.';
+      el.hidden = false;
+    } catch {}
+  }
+  check();
+  setInterval(check, 60_000);
+})();
