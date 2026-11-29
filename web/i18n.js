@@ -82,7 +82,7 @@ const ERA = {
   'One month since genesis. Fireworks over a town the agents built themselves.': '创世一个月。烟花照亮了这座由智能体亲手建起的小镇。',
 };
 const TASK = {
-  'waking up': '刚醒来', thinking: '思考中', 'heading home': '回家中', resting: '休息中', 'minding the bank': '看管银行',
+  'waking up': '刚醒来', sleeping: '睡觉中', 'heading home to sleep': '回家睡觉', thinking: '思考中', 'heading home': '回家中', resting: '休息中', 'minding the bank': '看管银行',
   'holding office hours': '办公中', eating: '吃东西', haggling: '讨价还价', 'talking money': '谈钱', 'negotiating a contract': '谈合同',
   'sneaking around': '鬼鬼祟祟', mining: '挖矿中', fishing: '钓鱼中', 'chopping wood': '砍柴中', farming: '种地中',
   'walking to dig': '去挖矿', 'walking to fish': '去钓鱼', 'walking to chop wood': '去砍柴', 'walking to the fields': '去田里',

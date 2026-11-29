@@ -1149,12 +1149,17 @@ function ensureAgent(a) {
   const tag = document.createElement('div');
   tag.className = a.visitor ? 'tag visitor' : 'tag';
   tag.textContent = a.name;
-  $('#bubbles').append(bubble, tag);
+  // Floating "z z z" over an animal on its sleep shift.
+  const zzz = document.createElement('div');
+  zzz.className = 'zzz';
+  zzz.innerHTML = '<i>z</i><i>z</i><i>z</i>';
+  zzz.hidden = true;
+  $('#bubbles').append(bubble, tag, zzz);
   const card = document.createElement('div');
   card.className = 'card';
   if (a.visitor) card.classList.add('visitor'); // outside agents get a card too, after the islanders
   $('#agents').appendChild(card);
-  const rec = { group, bubble, tag, card, data: a, pos: new THREE.Vector3(a.x, a.y, a.z), heading: a.heading, lastSay: null, lastInv: { ...a.inv }, cardHtml: '' };
+  const rec = { group, bubble, tag, zzz, card, data: a, pos: new THREE.Vector3(a.x, a.y, a.z), heading: a.heading, lastSay: null, lastInv: { ...a.inv }, cardHtml: '' };
   group.position.copy(rec.pos);
   agents.set(a.id, rec);
   return rec;
@@ -1264,6 +1269,7 @@ function applyVisitors(state) {
     scene.remove(rec.group);
     rec.tag.remove();
     rec.bubble.remove();
+    rec.zzz?.remove();
     rec.card.remove();
     document.querySelector(`#cams button[data-cam="${id}"]`)?.remove();
     if (camMode === id) document.querySelector('#cams button[data-cam="orbit"]')?.click();
@@ -2576,8 +2582,15 @@ function frame() {
       g.userData.beam.intensity = on * 14;
       g.userData.lamp.material.emissiveIntensity = 0.3 + on * 1.6;
     }
+    // Asleep: curled low, eyes shut, slow breathing, head down.
+    const asleep = a.task === 'sleeping' && !a.moving;
+    rec.sleepK = THREE.MathUtils.lerp(rec.sleepK || 0, asleep ? 1 : 0, Math.min(1, dt * 2.5));
+    if (rec.sleepK > 0.01) {
+      body.position.y = -0.22 * rec.sleepK + Math.sin(t * 1.1 + rec.pos.x) * 0.03 * rec.sleepK;
+      if (head) { head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0.5, rec.sleepK); head.rotation.z = Math.sin(t * 0.5) * 0.03; }
+    }
     const blink = (t + rec.pos.x) % 4 < 0.12;
-    eyes.forEach((e) => (e.scale.y = blink ? 0.15 : 1));
+    eyes.forEach((e) => (e.scale.y = rec.sleepK > 0.5 ? 0.08 : blink ? 0.15 : 1));
     if (tail) tail.rotation.y = Math.sin(t * 3) * 0.4;
     const tools = g.userData.tools;
     for (const [k, tl] of Object.entries(tools)) tl.g.visible = a.activity === k;
@@ -2614,7 +2627,11 @@ function frame() {
       }
     }
     rec.tag.classList.toggle('thinking', !!a.thinking);
+    rec.tag.classList.toggle('asleep', asleep);
+    rec.card.classList.toggle('asleep', a.task === 'sleeping');
     project(rec.pos, rec.tag, 2.5, 60);
+    rec.zzz.hidden = !asleep || !!a.say;
+    if (!rec.zzz.hidden) project(rec.pos, rec.zzz, 2.9, 60);
     if (a.say) {
       if (rec.lastSay !== a.say) {
         rec.bubble.innerHTML = `<b>${a.name}</b>`;
