@@ -265,7 +265,8 @@ export class Sim {
     this.election = new Election(this, saved?.election);
     this.shippedAt = Date.now();
     this.savedVisitors = saved?.visitors || null; // Open Borders: outside agents (see visitors.js)
-    this.savedBull = saved?.bull || null; // Bull escrow stats (see bull.js; the escrow itself is set up in index.js)
+    this.savedBull = saved?.bull || null;
+    this.festivalAt = saved?.festivalAt || null; // Bull escrow stats (see bull.js; the escrow itself is set up in index.js)
     this.visitors = null;
     this.agents = {};
     const m = world.places.market;
@@ -481,7 +482,10 @@ export class Sim {
       this.projects[p] = { id: p, status: 'funding', funded: 0, need: PROJECTS[p].labor, builder: builder?.id || null, donors: {} };
     }
     if (era.id !== 'genesis') this.emit({ type: 'era', id: era.id, title: era.title, text: `Day ${era.day + 1}: ${era.title}. ${era.summary}`, summary: era.summary, day: era.day + 1 });
-    if (u.festival) this.emit({ type: 'world', kind: 'fireworks' });
+    if (u.festival) {
+      this.festivalAt = Date.now(); // pages opened in the next hour still get the fireworks show
+      this.emit({ type: 'world', kind: 'fireworks', at: this.festivalAt });
+    }
     for (const id of u.arrivals || []) this.#arrive(id).catch((e) => console.error('[sim] arrival', e));
   }
 
@@ -513,7 +517,7 @@ export class Sim {
       genesis: this.genesis, started: this.started, savedAt: Date.now(),
       visitors: this.visitors ? this.visitors.save() : this.savedVisitors || undefined,
       market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings, bull: this.bull?.save(),
-      credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects,
+      credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects, festivalAt: this.festivalAt || null,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
       agents: Object.values(this.agents).map((a) => a.save()),
@@ -536,6 +540,7 @@ export class Sim {
       day: Math.floor(sinceGenesis / this.dayMs) + 1,
       dayProgress: (sinceGenesis % this.dayMs) / this.dayMs,
       dayMs: this.dayMs,
+      festivalAt: this.festivalAt || null,
       market: JSON.parse(JSON.stringify(this.market)),
       decisions: this.decisions,
       loans: this.loans.filter((l) => l.status === 'open').map((l) => ({ ...l, dueIn: Math.max(0, Math.round((l.due - Date.now()) / 1000)) })),

@@ -1046,7 +1046,7 @@ function buildAnimal(a) {
 }
 
 // ---------- Particles: sparks, splashes, coin bursts ----------
-const MAX_P = 400;
+const MAX_P = 2600;
 const pMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshBasicMaterial({ toneMapped: false }), MAX_P);
 pMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 pMesh.frustumCulled = false;
@@ -1185,6 +1185,7 @@ function renderCard(rec) {
 
 function applyState(state) {
   latest = state;
+  if (!fwSeen && state.festivalAt && Date.now() - state.festivalAt < 3_600_000) { fwSeen = true; setTimeout(() => showWhenReady(), 3000); }
   dispatchEvent(new CustomEvent('insula:state', { detail: state }));
   latestAt = performance.now();
   syncBuildings(state.buildings || []);
@@ -1694,7 +1695,7 @@ function onEvent(e) {
   if (e.type === 'arrival') { banner('🛶', `${e.name} the ${e.species} arrives`, `A new ${e.job} moves to Insula with a wallet of their own.`); return; }
   if (e.type === 'world') {
     if (e.kind === 'landmark') banner('🏛', `The ${e.label} is open`, 'Funded and built by the agents themselves.');
-    if (e.kind === 'fireworks') { fireworks(); banner('🎆', 'Day 30', 'One month since genesis. Look what they built.'); }
+    if (e.kind === 'fireworks') { fwSeen = true; fireworks(); banner('🎆', 'Day 30', 'One month since genesis. Look what they built.'); }
     return;
   }
   if (e.type === 'mood') {
@@ -2381,17 +2382,81 @@ function banner(icon, title, sub) {
   bannerTimer = setTimeout(() => el.classList.remove('show'), 6500);
 }
 
-function fireworks() {
+// The festival fireworks: a 90-second show over the market and the Founders Monument, rockets rising on
+// spark trails, bursting in colour with crackle, building to a finale. The sky dims to night while it runs.
+const FW_COLORS = [0xff5a5a, 0xffd34a, 0xccff00, 0x5ab8ff, 0xd77bff, 0xffffff, 0xff9a3c, 0x7affd6];
+let fwShow = null; // { start, end }
+// A round firework burst: sparks fly out evenly in every direction (burst() above sprays upward, for dust).
+function fwBurst(pos, color, n, speed, life, scale) {
+  for (let i = 0; i < n && particles.length < MAX_P; i++) {
+    const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+    const sp = speed * (0.8 + Math.random() * 0.25);
+    particles.push({
+      p: pos.clone(), life: life * (0.8 + Math.random() * 0.3), max: life, gravity: -1.6, scale,
+      v: new THREE.Vector3(r * Math.cos(th) * sp, u * sp, r * Math.sin(th) * sp),
+      c: new THREE.Color(color).multiplyScalar(1.0 + Math.random() * 0.5),
+    });
+  }
+}
+let fwSeen = false;
+// Pages opened within an hour of the festival unlock (or with #fireworks in the address) get the show too.
+function showWhenReady(tries = 0) {
+  if (world) { fireworks(); return; }
+  if (tries < 40) setTimeout(() => showWhenReady(tries + 1), 500);
+}
+if (location.hash === '#fireworks') { fwSeen = true; setTimeout(() => showWhenReady(), 2500); }
+window.__insulaFireworks = (ms) => fireworks(ms); // for recording clips
+function rocket(center, spread, big = false) {
+  const from = new THREE.Vector3(center.x + (Math.random() - 0.5) * spread, 2, center.z + (Math.random() - 0.5) * spread);
+  const top = 15 + Math.random() * 9 + (big ? 4 : 0);
+  const color = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)];
+  const color2 = Math.random() < 0.35 ? FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)] : color;
+  const rise = 900 + Math.random() * 300;
+  const steps = 6;
+  for (let k = 0; k < steps; k++) {
+    setTimeout(() => {
+      const p = from.clone(); p.y = 2 + (top - 2) * ((k + 1) / steps);
+      burst(p, 0xffc070, 2, 0.3, -1, 0.22, 2.4);
+    }, (rise * k) / steps);
+  }
+  setTimeout(() => {
+    const p = from.clone(); p.y = top;
+    const n = big ? 190 : 130;
+    fwBurst(p, color, Math.round(n * 0.8), big ? 12 : 9, 2.0, big ? 3.6 : 3.2);
+    fwBurst(p, color2, Math.round(n * 0.45), big ? 6.5 : 5, 2.3, 2.8);
+    sound.thunk(big ? 0.9 : 0.55);
+    setTimeout(() => { fwBurst(p, 0xfff4d0, 30, 4, 0.5, 1.8); sound.swish(0.4); }, 450 + Math.random() * 300);
+  }, rise);
+}
+function fireworks(durationMs = 90_000) {
   if (!world) return;
   const m = world.places.market;
-  const colors = [0xff5a5a, 0xffd34a, 0x6dff9a, 0x5ab8ff, 0xd77bff, 0xffffff];
-  for (let i = 0; i < 12; i++) {
-    setTimeout(() => {
-      const p = new THREE.Vector3(m.x + (Math.random() - 0.5) * 30, 24 + Math.random() * 10, m.z + (Math.random() - 0.5) * 30);
-      burst(p, colors[i % colors.length], 70, 11, -3.2, 1.7, 1.5);
-      sound.cheer();
-    }, i * 380);
+  const mon = world.places.monument || world.places.plaza || m;
+  const centers = [new THREE.Vector3(m.x, 0, m.z), new THREE.Vector3(mon.x, 0, mon.z)];
+  const start = performance.now();
+  fwShow = { start, end: start + durationMs };
+  sound.cheer();
+  let t = 0;
+  while (t < durationMs) {
+    const finale = t > durationMs - 15_000;
+    const at = t;
+    const n = finale ? 3 + Math.floor(Math.random() * 3) : (Math.random() < 0.25 ? 2 : 1);
+    for (let i = 0; i < n; i++) setTimeout(() => rocket(centers[Math.floor(Math.random() * 2)], finale ? 34 : 26, finale && Math.random() < 0.5), at + i * 140);
+    if (finale && Math.random() < 0.3) setTimeout(() => sound.cheer(), at);
+    t += finale ? 420 : 700 + Math.random() * 900;
   }
+  setTimeout(() => { for (let i = 0; i < 7; i++) setTimeout(() => rocket(centers[i % 2], 20, true), i * 90); sound.cheer(); }, durationMs);
+}
+// Sky override while the show runs: eases to night over 4 seconds, back after the show.
+function fireworksSky(dayT) {
+  if (!fwShow) return dayT;
+  const now = performance.now();
+  if (now > fwShow.end + 9000) { fwShow = null; return dayT; }
+  const k = Math.min(1, (now - fwShow.start) / 4000) * Math.min(1, Math.max(0, (fwShow.end + 9000 - now) / 4000));
+  const target = 0.86;
+  if (dayT > 0.7 && dayT < 0.97) return dayT;
+  const from = dayT < 0.5 ? dayT : dayT;
+  return from + (target - from) * k;
 }
 
 // ---------- Market ticker ----------
@@ -2533,7 +2598,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   const t = clock.elapsedTime;
-  const dayT = timeOverride ?? (latest ? (latest.time + (performance.now() - latestAt) / SKY_MS) % 1 : 0.3);
+  const dayT = fireworksSky(timeOverride ?? (latest ? (latest.time + (performance.now() - latestAt) / SKY_MS) % 1 : 0.3));
   const hour = applyTime(dayT);
   applyRain(rainAmount(), dt);
   if (latest) {
