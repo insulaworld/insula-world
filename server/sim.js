@@ -381,6 +381,14 @@ export class Sim {
   projectDone(id) { return this.projects[id]?.status === 'done'; }
   builtCount() { return this.buildings.filter((b) => b.kind === 'private' && b.progress >= 1).length; }
   isNight() { const t = ((Date.now() - this.started) % SKY_MS) / SKY_MS; return t > 0.7 && t < 0.97; }
+  // Sleep cycles: from dusk until sunrise (about a third of every sky cycle) the animals go home and sleep:
+  // no decisions, so no AI calls and no payments. The thief keeps his night job. SLEEP=off turns it off.
+  isSleepTime() {
+    if (process.env.SLEEP === 'off') return false;
+    const t = ((Date.now() - this.started) % SKY_MS) / SKY_MS;
+    return t > 0.68;
+  }
+  msUntilSunrise() { const t = ((Date.now() - this.started) % SKY_MS) / SKY_MS; return Math.max(0, (1 - t) * SKY_MS); }
   byRole(role) { return Object.values(this.agents).filter((a) => a.role === role); }
   isMayor(agent) { return Boolean(agent) && this.election?.mayorId() === agent.id; }
   mayor() { return this.agents[this.election?.mayorId()] || null; }
@@ -711,11 +719,27 @@ export class Sim {
     for (const a of Object.values(this.agents)) this.#loop(a);
   }
 
+  // Night: walk home (or stay put if homeless), sleep until sunrise. Wakes early only to answer a deal
+  // someone else started (engaged), which the trade code handles; no new decisions while asleep.
+  async #sleepTillDawn(agent) {
+    const home = this.buildings.find((b) => b.owner === agent.id && b.type === 'house' && b.progress >= 1);
+    if (home && dist(agent, { x: home.x + 2.2, z: home.z + 0.6 }) > 1) {
+      agent.task = 'heading home to sleep';
+      await Promise.race([agent.walkTo(home.x + 2.2, home.z + 0.6), sleep(Math.min(20_000, this.msUntilSunrise()))]);
+    }
+    agent.task = 'sleeping';
+    agent.activity = null;
+    this.sleeps = (this.sleeps || 0) + 1;
+    while (this.isSleepTime() && !agent.engaged) await sleep(2000);
+    if (!agent.engaged) agent.task = 'waking up';
+  }
+
   async #loop(agent) {
     await sleep(1200 + Math.random() * 1800);
     for (;;) {
       try {
         while (agent.engaged) await sleep(250);
+        if (this.isSleepTime() && agent.role !== 'thief') { await this.#sleepTillDawn(agent); continue; }
         agent.thinking = true;
         agent.task = 'thinking';
         const options = this.#options(agent);
