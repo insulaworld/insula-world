@@ -249,7 +249,7 @@ export class Sim {
     this.market.trades ??= 0;
     this.decisions = saved?.decisions || 0;
     this.loans = (saved?.loans || []).map((l) => ({ ...l, status: l.status === 'collecting' ? 'open' : l.status }));
-    this.jobs = (saved?.jobs || []).map((j) => ({ ...j, status: j.status === 'building' ? 'queued' : j.status }));
+    this.jobs = (saved?.jobs || []).map((j) => ({ ...j, status: j.status === 'building' ? 'queued' : j.status, ...(j.bull ? { bull: { ...j.bull, pending: false } } : {}) }));
     this.buildings = saved?.buildings || [];
     this.credit = saved?.credit || {};
     this.nextId = saved?.nextId || 1;
@@ -265,6 +265,7 @@ export class Sim {
     this.election = new Election(this, saved?.election);
     this.shippedAt = Date.now();
     this.savedVisitors = saved?.visitors || null; // Open Borders: outside agents (see visitors.js)
+    this.savedBull = saved?.bull || null; // Bull escrow stats (see bull.js; the escrow itself is set up in index.js)
     this.visitors = null;
     this.agents = {};
     const m = world.places.market;
@@ -328,6 +329,30 @@ export class Sim {
       this.emit({ type: 'decision', record: rec });
     }
     return { ...res, decision: rec?.id || null, hash: rec?.hash || null, rule: rec ? null : how.rule };
+  }
+
+  // A build contract through Bull escrow: like #pay, but the coins are locked in a Bull agreement until the
+  // building stands. The decision's fingerprint goes into the agreement's terms, whose hash Bull stores
+  // on-chain. Returns null (and nothing is locked) if Bull is off, capped or failing; the caller then pays directly.
+  async #escrow(from, to, amount, text, how) {
+    if (!this.bull?.canUse()) return null;
+    const rec = how.by?.decision || null;
+    if (rec && !rec.hash) {
+      rec.canonical = canonical(rec);
+      rec.hash = await sha256(rec.canonical);
+    }
+    const tag = rec ? `#${rec.id} why:${rec.hash.slice(0, 16)}` : `rule:${how.rule}`;
+    let e;
+    try {
+      e = await this.bull.lock({ payer: from, payee: to, amount, terms: `Insula ${tag} | ${text}` });
+    } catch {
+      return null;
+    }
+    if (rec) {
+      rec.txs.push({ sig: null, url: e.txUrl, from, to, amount, text, bull: e.id });
+      this.emit({ type: 'decision', record: rec });
+    }
+    return { sig: null, url: e.txUrl, bull: { id: e.id, url: e.url }, decision: rec?.id || null, hash: rec?.hash || null, rule: rec ? null : how.rule };
   }
 
   // Seal a decision record that moves no money (a candidacy, a vote): fingerprint it like a payment decision
@@ -487,7 +512,7 @@ export class Sim {
       version: 2, layout: this.layout,
       genesis: this.genesis, started: this.started, savedAt: Date.now(),
       visitors: this.visitors ? this.visitors.save() : this.savedVisitors || undefined,
-      market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings,
+      market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings, bull: this.bull?.save(),
       credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
@@ -1505,15 +1530,18 @@ export class Sim {
         if (!plot) return;
         this.takenPlots.add(this.#plotKey(plot));
       }
-      const text = `${client.name} paid ${builder.name} ${fee} coins to build a ${what}`;
-      const res = await this.#pay(client.id, builder.id, fee, text, { by: client });
+      const escrowText = `${client.name} locked ${fee} coins in a Bull escrow for ${builder.name} to build a ${what}`;
+      let res = await this.#escrow(client.id, builder.id, fee, escrowText, { by: client });
+      const text = res ? escrowText : `${client.name} paid ${builder.name} ${fee} coins to build a ${what}`;
+      if (!res) res = await this.#pay(client.id, builder.id, fee, text, { by: client });
       this.jobs.push({
         id: this.nextId++, kind: spec.kind, type: spec.type, client: client.id, builder: builder.id, fee, status: 'queued',
+        bull: res.bull ? { id: res.bull.id, released: false, lockedAt: Date.now() } : undefined,
         plot: plot ? { x: plot.x, z: plot.z, y: plot.y } : null, building: spec.building || null, toLevel: spec.toLevel || 1,
         need: { wood: cost.wood, ore: cost.ore }, buildMs: cost.buildMs,
       });
-      client.remember(`hired ${builder.name} to build a ${what} for ${fee}`);
-      builder.remember(`contract: ${client.name}'s ${what}, paid ${fee}, needs ${cost.wood} wood${cost.ore ? ` + ${cost.ore} ore` : ''}`);
+      client.remember(`hired ${builder.name} to build a ${what} for ${fee}${res.bull ? ' (held in Bull escrow until it is built)' : ''}`);
+      builder.remember(`contract: ${client.name}'s ${what}, ${res.bull ? `${fee} held in Bull escrow, paid when it's built` : `paid ${fee}`}, needs ${cost.wood} wood${cost.ore ? ` + ${cost.ore} ore` : ''}`);
       this.#record(null, 0, fee);
       this.emit({ type: 'trade', kind: 'contract', from: client.id, to: builder.id, amount: fee, text, ...res });
       this.mood(builder, 'happy');
@@ -1602,11 +1630,48 @@ export class Sim {
       const owner = this.agents[job.client];
       this.log(`${builder.name} finished ${this.#jobLabel(job)}.`);
       this.emit({ type: 'story', kind: 'built', owner: job.client, builder: builder.id, btype: job.type, level: b.level });
-      builder.think(`Done with ${this.#jobLabel(job)}. Paid ${job.fee} upfront; materials cost me about ${job.need.wood * PRICES.wood.fair + job.need.ore * PRICES.ore.fair}.`, 'FINISHED');
+      builder.think(`Done with ${this.#jobLabel(job)}. ${job.bull ? `${job.fee} is waiting in Bull escrow` : `Paid ${job.fee} upfront`}; materials cost me about ${job.need.wood * PRICES.wood.fair + job.need.ore * PRICES.ore.fair}.`, 'FINISHED');
+      if (job.bull && !job.bull.released) this.#releaseEscrow(job);
       builder.speak('Built to last!');
       owner?.remember(`${builder.name} finished my ${job.type} (level ${b.level})`);
       this.mood(builder, 'happy');
       if (owner) this.mood(owner, 'happy');
+    }
+  }
+
+  // The building stands: the island (Bull's arbiter) attests and the escrowed fee goes to the builder.
+  async #releaseEscrow(job) {
+    if (!this.bull || job.bull.pending) return;
+    job.bull.pending = true;
+    const client = this.agents[job.client], builder = this.agents[job.builder];
+    try {
+      const r = await this.bull.release({ id: job.bull.id, payee: job.builder, amount: job.fee });
+      job.bull.released = true;
+      const text = `Bull released ${job.fee} coins from escrow to ${builder?.name || job.builder}: ${client?.name || job.client}'s ${job.type} is built`;
+      this.emit({ type: 'trade', kind: 'escrow', from: job.client, to: job.builder, amount: job.fee, text, sig: null, url: r.url, bull: { id: job.bull.id, url: r.url } });
+      builder?.remember(`Bull released my ${job.fee} for ${client?.name || 'a client'}'s ${job.type}`);
+    } catch (e) {
+      this.log(`Bull escrow ${job.bull.id} could not be released yet (${String(e.message || e).slice(0, 80)}); the island will try again.`);
+    } finally {
+      job.bull.pending = false;
+    }
+  }
+
+  // Every few minutes: retry releases that failed, and refund escrows whose job never finished in time.
+  async bullSweep() {
+    if (!this.bull?.live) return;
+    for (const job of this.jobs) {
+      if (!job.bull || job.bull.released || job.bull.refunded || job.bull.pending) continue;
+      if (job.status === 'done') { await this.#releaseEscrow(job); continue; }
+      job.bull.lockedAt ??= Date.now();
+      if (Date.now() - job.bull.lockedAt < (this.bull.expiryHours + 1) * 3_600_000) continue;
+      try {
+        if (await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee })) {
+          job.bull.refunded = true;
+          job.status = 'done';
+          this.log(`Bull refunded ${job.fee} coins to ${this.agents[job.client]?.name || job.client}: the ${job.type} was never built.`);
+        }
+      } catch {}
     }
   }
 

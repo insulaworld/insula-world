@@ -965,3 +965,5 @@ button.vote-why { font: 500 11.5px var(--body); border: 0; background: rgba(255,
   #roadmap { top: calc(var(--gutter-t) + 100px); }
 }
 #cams button { white-space: nowrap; }
+/* Bull escrow settlements in the ledger */
+#trades li .tx a.bull { color: #000; background: var(--accent); border-radius: 6px; padding: 1px 7px; font-weight: 600; text-decoration: none; }

@@ -1,0 +1,110 @@
+// Bull escrow for build contracts, against a fake Bull API and a fake chain.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BullEscrow } from '../server/bull.js';
+
+const ADDR = { felix: '0x00000000000000000000000000000000000000f1', bea: '0x00000000000000000000000000000000000000b1', bank: '0x0000000000000000000000000000000000000ba0' };
+const AGREEMENT = '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6';
+
+function fakeChain() {
+  const calls = [];
+  const balances = { felix: 1000, bea: 100 };
+  return {
+    calls, balances, mode: 'mainnet', network: 'Robinhood', tokenAddress: '0x090980a62D5007F6190b04782d0ea690ab53c210',
+    addressOf: (id) => ADDR[id],
+    gasStatus: () => ({ status: 'ok' }),
+    adjust: (id, d) => { balances[id] = (balances[id] ?? 0) + d; },
+    async contractCall(from, to, data, value) {
+      calls.push({ from, to, data, value });
+      const receipt = { logs: [{ address: AGREEMENT, topics: ['0xevent', '0x' + (41).toString(16).padStart(64, '0'), '0x' + BigInt(ADDR.felix).toString(16).padStart(64, '0')] }] };
+      return { hash: `0x${calls.length}`, url: `tx/${calls.length}`, receipt };
+    },
+  };
+}
+
+function fakeBull(state = {}) {
+  const seen = [];
+  const agreements = { 41: { id: '41', agreement: AGREEMENT, status: 'open', termsHash: '0xterms', conditions: [{ met: false }], releaseTransaction: null, refundTransaction: null } };
+  const fetch = async (url, opts) => {
+    seen.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+    if (state.down) return { ok: false, status: 503, json: async () => ({ error: { message: 'down' } }) };
+    if (url.endsWith('/templates')) {
+      return { ok: true, json: async () => ({ agreement: AGREEMENT, termsHash: '0xterms', steps: [
+        { name: 'approve', transaction: { from: ADDR.felix, to: '0xtoken', data: '0xapprove', value: '0' } },
+        { name: 'createAgreement', transaction: { from: ADDR.felix, to: AGREEMENT, data: '0xcreate', value: '30066913916922' } },
+      ] }) };
+    }
+    const m = url.match(/agreements\/(\d+)/);
+    if (m) return { ok: true, json: async () => agreements[m[1]] || { id: m[1], termsHash: '0xother', status: 'open' } };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  return { fetch, seen, agreements };
+}
+
+test('a build contract locks the fee in Bull escrow, then the arbiter attests and the builder is paid', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch });
+  assert.equal(bull.live, true);
+  assert.equal(bull.canUse(), true);
+  const e = await bull.lock({ payer: 'felix', payee: 'bea', amount: 300, terms: 'Insula #7 why:abc | Felix locked 300 coins' });
+  assert.equal(e.id, '41');
+  assert.equal(e.url, 'https://www.bull.family/agreement/41');
+  const body = api.seen[0].body;
+  assert.equal(body.template, 'arbiter_escrow');
+  assert.equal(body.asset, chain.tokenAddress);
+  assert.equal(body.arbiter, ADDR.bank);
+  assert.equal(body.amount, '300');
+  assert.equal(chain.calls.length, 2);
+  assert.equal(chain.calls[1].value, 30066913916922n, 'the ETH protocol fee is sent with createAgreement');
+  assert.equal(chain.balances.felix, 700);
+
+  // Done: attest by the bank (arbiter), then release.
+  api.agreements[41] = { ...api.agreements[41], conditions: [{ met: true }], releaseTransaction: { to: AGREEMENT, data: '0xrelease', value: '0' } };
+  const origCall = chain.contractCall.bind(chain);
+  chain.contractCall = async (...a) => { const r = await origCall(...a); if (a[2] === '0xrelease') api.agreements[41].status = 'released'; return r; };
+  await bull.release({ id: '41', payee: 'bea', amount: 300 });
+  const last = chain.calls.at(-1);
+  assert.equal(last.from, 'bank');
+  assert.equal(last.data, '0xrelease');
+  assert.equal(chain.balances.bea, 400);
+  assert.equal(bull.view().released, 1);
+});
+
+test('the arbiter attest call is encoded for the right agreement', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch });
+  api.agreements[41].status = 'open';
+  let attested = null;
+  const origCall = chain.contractCall.bind(chain);
+  chain.contractCall = async (...a) => { attested = a; api.agreements[41] = { ...api.agreements[41], status: 'released' }; return origCall(...a); };
+  await bull.release({ id: '41', payee: 'bea', amount: 10 });
+  assert.equal(attested[0], 'bank');
+  assert.equal(attested[2], '0xa3bb24cc' + (41).toString(16).padStart(64, '0') + '0'.repeat(64));
+});
+
+test('off by default, capped per day, and paused after failures', async () => {
+  const chain = fakeChain();
+  assert.equal(new BullEscrow(chain, { fetch: fakeBull().fetch }).live, false);
+  assert.equal(new BullEscrow({ ...chain, mode: 'mock' }, { enabled: 'on' }).live, false);
+  const capped = new BullEscrow(chain, { enabled: 'on', dailyCap: 1, fetch: fakeBull().fetch });
+  await capped.lock({ payer: 'felix', payee: 'bea', amount: 5, terms: 't' });
+  assert.equal(capped.canUse(), false, 'one a day');
+  const api = fakeBull({ down: true });
+  const flaky = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch });
+  await assert.rejects(flaky.lock({ payer: 'felix', payee: 'bea', amount: 5, terms: 't' }));
+  assert.equal(flaky.canUse(), true);
+  await assert.rejects(flaky.lock({ payer: 'felix', payee: 'bea', amount: 5, terms: 't' }));
+  assert.equal(flaky.canUse(), false, 'paused after two failures');
+  const critical = new BullEscrow({ ...chain, gasStatus: () => ({ status: 'critical' }) }, { enabled: 'on', fetch: fakeBull().fetch });
+  assert.equal(critical.canUse(), false, 'not while the island is short of gas');
+});
+
+test('an expired escrow is refunded to the client', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch });
+  api.agreements[41] = { ...api.agreements[41], refundTransaction: { to: AGREEMENT, data: '0xrefund', value: '0' } };
+  const origCall = chain.contractCall.bind(chain);
+  chain.contractCall = async (...a) => { const r = await origCall(...a); if (a[2] === '0xrefund') api.agreements[41].status = 'refunded'; return r; };
+  assert.equal(await bull.refund({ id: '41', payer: 'felix', amount: 50 }), true);
+  assert.equal(chain.balances.felix, 1050);
+});

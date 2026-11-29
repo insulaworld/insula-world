@@ -1,5 +1,6 @@
 // Starts the world: runs the simulation, saves it as it goes, and streams it to anyone watching.
 
+import { BullEscrow } from './bull.js';
 import './env.js';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -60,6 +61,12 @@ const world = generateWorld({ seed: Number(process.env.SEED || 1337) });
 const chain = await createChain(AGENT_DEFS.map((a) => a.id), saved?.mockBalances);
 if (chain.network) process.env.INSULA_NETWORK = chain.network.replace(/ testnet$/i, '');
 const sim = new Sim(world, chain, { dayMs: DAY_MS, saved });
+// Bull escrow for build contracts (BULL=on): see bull.js.
+sim.bull = new BullEscrow(chain, { saved: sim.savedBull });
+if (sim.bull.live) {
+  console.log(`[bull] build contracts settle through Bull escrow (up to ${sim.bull.dailyCap} a day)`);
+  setInterval(() => sim.bullSweep().catch(() => {}), 5 * 60_000).unref?.();
+}
 // Open Borders: outside AI agents (off until OPEN_BORDERS=on and a payer exists for this chain).
 const visitors = new Visitors(sim, createPayer(chain, sim.savedVisitors?.payer), sim.savedVisitors);
 // Local testing only (mock chain): OB_DEMO_VISITORS=3 moves in that many scripted visitors who gather, ship and
@@ -264,6 +271,8 @@ function usageReport() {
   };
 }
 app.get('/api/usage', (_req, res) => res.json(usageReport()));
+// Bull escrow: how many build contracts settled through Bull, with links to each agreement.
+app.get('/api/bull', (_req, res) => { res.set('Access-Control-Allow-Origin', '*'); res.json(sim.bull.view()); });
 // Gas watch for the dev-only alert (the page shows it only in dev mode: insulaworld.com/?dev=1).
 app.get('/api/gas', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json(chain.gasStatus?.() || { status: 'n/a' }); });
 

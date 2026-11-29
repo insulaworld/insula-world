@@ -1629,7 +1629,9 @@ function addFeed(e, animate = true) {
   } else {
     const time = new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const short = e.sig ? `${e.sig.slice(0, 5)}…${e.sig.slice(-4)}` : '';
-    const tx = e.url ? `<a href="${e.url}" target="_blank" rel="noopener">${explorerName} ${short} ↗</a>` : 'test transaction';
+    const tx = e.bull
+      ? `<a class="bull" href="${e.bull.url}" target="_blank" rel="noopener">Bull escrow #${e.bull.id}</a>${e.url && e.url !== e.bull.url ? ` <a href="${e.url}" target="_blank" rel="noopener">${explorerName}</a>` : ''}`
+      : e.url ? `<a href="${e.url}" target="_blank" rel="noopener">${explorerName} ${short} ↗</a>` : 'test transaction';
     const why = e.decision
       ? `<button class="why" type="button" data-decision="${e.decision}">Why? ${e.decision}</button>`
       : e.rule ? `<span class="rule">rule: ${e.rule.replace('-', ' ')}</span>` : '';

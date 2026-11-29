@@ -270,6 +270,9 @@ export class EvmChain {
     throw new Error('gas stayed above the ceiling for 15 minutes');
   }
 
+  // Coins that left or arrived outside a plain transfer (locked in or released from a Bull escrow).
+  adjust(id, delta) { if (this.wallets[id]) this.balances[id] = (this.balances[id] ?? 0) + delta; }
+
   // Open Borders: coins that arrived in an island wallet from outside (a visitor's Permit2 transfer).
   credit(id, amount) { if (this.wallets[id]) this.balances[id] = (this.balances[id] ?? 0) + amount; }
 
@@ -288,11 +291,23 @@ export class EvmChain {
 
   // A contract call from one of the wallets (e.g. registering an agent identity). Queued like a payment,
   // with the same gas ceiling and bank top-up. Returns the receipt, so callers can read its events.
-  contractCall(from, to, data) {
+  // `value` (wei) is sent along, e.g. a protocol fee paid in ETH; the bank tops the wallet up to cover it.
+  contractCall(from, to, data, value = 0n) {
     const job = this.queue.then(async () => {
       await this.#waitForCheapGas();
       await this.#ensureGas(from);
-      const hash = await this.#sendTx(from, { to, data });
+      if (value > 0n && from !== 'bank') {
+        const { cost } = await this.#txCost();
+        const need = value + cost * 10n;
+        if ((this.eth[from] ?? 0n) < need) {
+          const top = need - (this.eth[from] ?? 0n) + cost * 20n;
+          if ((this.eth.bank ?? 0n) < top * 4n) throw new Error('the bank is low on ETH for gas');
+          await this.#sendTx('bank', { to: this.wallets[from].address, value: top });
+          this.eth[from] = (this.eth[from] ?? 0n) + top;
+          this.topups++;
+        }
+      }
+      const hash = await this.#sendTx(from, value > 0n ? { to, data, value } : { to, data });
       const rcpt = await this.#receipt(hash);
       return { hash, url: this.txUrl(hash), receipt: rcpt };
     });
