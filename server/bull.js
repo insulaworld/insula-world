@@ -106,7 +106,16 @@ export class BullEscrow {
       for (const step of plan.steps || []) {
         const t = step.transaction;
         if (!t || t.from?.toLowerCase() !== addr(payer).toLowerCase()) throw new Error(`unexpected step ${step.name}`);
-        const r = await this.chain.contractCall(payer, t.to, t.data, BigInt(t.value || 0));
+        // A step right after the approve can be checked against a node that hasn't seen the approve yet; a
+        // failed check sends nothing, so try it again a couple of times before giving up.
+        let r;
+        for (let attempt = 0; ; attempt++) {
+          try { r = await this.chain.contractCall(payer, t.to, t.data, BigInt(t.value || 0)); break; } catch (e) {
+            if (attempt < 3 && /would fail on-chain/.test(e.message)) { await new Promise((ok) => setTimeout(ok, this.pollMs)); continue; }
+            e.message = `${step.name}: ${e.message}`;
+            throw e;
+          }
+        }
         if (step.name === 'createAgreement') created = r;
       }
       if (!created?.receipt) throw new Error('no createAgreement receipt');

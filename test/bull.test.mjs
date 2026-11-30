@@ -147,3 +147,14 @@ test('a failure is shown with its reason, without URLs or calldata', async () =>
   assert.doesNotMatch(f.error, /SECRETKEY|abab/);
   assert.equal(f.url, undefined);
 });
+
+test('a step that fails its pre-check right after the approve is retried, and the step is named when it gives up', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  const call = chain.contractCall.bind(chain);
+  let tries = 0;
+  chain.contractCall = async (...a) => { if (a[2] === '0xcreate' && ++tries < 3) throw new Error('this payment would fail on-chain (ERC20InsufficientAllowance)'); return call(...a); };
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch, pollMs: 1, polls: 1 });
+  assert.equal((await bull.lock({ payer: 'felix', payee: 'bea', amount: 10, terms: 't' })).id, '41');
+  chain.contractCall = async (...a) => { if (a[2] === '0xcreate') throw new Error('this payment would fail on-chain (error 0x12345678)'); return call(...a); };
+  await assert.rejects(bull.lock({ payer: 'felix', payee: 'bea', amount: 10, terms: 't' }), /createAgreement: this payment would fail/);
+});

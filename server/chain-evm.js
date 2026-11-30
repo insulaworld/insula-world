@@ -9,6 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { JsonRpcProvider, Wallet, Contract, Interface, Transaction, parseUnits, formatUnits, toUtf8Bytes, hexlify, concat, isAddress, getAddress } from 'ethers';
 
+const KNOWN_ERRORS = {
+  '0xe450d38c': 'ERC20InsufficientBalance', '0xfb8f41b2': 'ERC20InsufficientAllowance',
+  '0x94280d62': 'ERC20InvalidSpender', '0xec442f05': 'ERC20InvalidReceiver', '0x08c379a0': 'Error(string)',
+};
+const KNOWN_CALLS = { '0x095ea7b3': 'approve', '0xa9059cbb': 'token transfer', '0xa3bb24cc': 'attest' };
+
 export const ERC20_ABI = [
   'function transfer(address to, uint256 amount) returns (bool)',
   'function balanceOf(address owner) view returns (uint256)',
@@ -202,7 +208,12 @@ export class EvmChain {
         const est = await this.provider.estimateGas({ from: w.address, to: req.to, data: req.data, value: req.value });
         req = { ...req, gasLimit: (est * 13n) / 10n + 5_000n };
       } catch (e) {
-        throw new Error(`this payment would fail on-chain (${e.shortMessage || e.message})`);
+        // Name the call and the revert reason where we can (a custom error's selector), so failures can be diagnosed.
+        const err = typeof e.data === 'string' ? e.data : (e.info?.error?.data || e.error?.data || '');
+        const sel = typeof err === 'string' && err.startsWith('0x') ? err.slice(0, 10) : '';
+        const why = e.reason || KNOWN_ERRORS[sel] || (sel ? `error ${sel}` : (e.shortMessage || e.message));
+        const call = req.data ? (KNOWN_CALLS[req.data.slice(0, 10)] || req.data.slice(0, 10)) : 'transfer';
+        throw new Error(`this payment would fail on-chain (${call}: ${why})`);
       }
     }
     // Sign first, so the transaction hash is known before it's sent. If the connection drops while
