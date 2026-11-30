@@ -136,3 +136,14 @@ test('a new agreement the API has not indexed yet is still found, and a locked e
   const e = await bull.lock({ payer: 'felix', payee: 'bea', amount: 10, terms: 't' });
   assert.equal(e.id, '41', 'the one id in the event');
 });
+
+test('a failure is shown with its reason, without URLs or calldata', async () => {
+  const chain = fakeChain();
+  chain.contractCall = async () => { throw new Error('execution reverted: ERC20: insufficient balance (url=https://rpc.example/v2/SECRETKEY, data=0x' + 'ab'.repeat(40) + ')\nstack'); };
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: fakeBull().fetch, pollMs: 1, polls: 1 });
+  await assert.rejects(bull.lock({ payer: 'felix', payee: 'bea', amount: 5, terms: 't' }));
+  const f = bull.view().recent.find((r) => r.kind === 'failed');
+  assert.match(f.error, /insufficient balance/);
+  assert.doesNotMatch(f.error, /SECRETKEY|abab/);
+  assert.equal(f.url, undefined);
+});

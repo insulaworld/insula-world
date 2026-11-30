@@ -34,7 +34,12 @@ export class BullEscrow {
     this.today = 0;
     this.pausedUntil = 0;
     this.stats = { locked: 0, released: 0, refunded: 0, failed: 0, volume: 0, recent: [] };
-    if (opts.saved) Object.assign(this.stats, opts.saved);
+    if (opts.saved) {
+      const { day, today, ...stats } = opts.saved;
+      Object.assign(this.stats, stats);
+      // Today's count survives a redeploy, so a restart doesn't reset the daily cap.
+      if (day) { this.day = day; this.today = today || 0; }
+    }
   }
 
   get live() {
@@ -74,6 +79,11 @@ export class BullEscrow {
 
   #fail(e) {
     this.stats.failed++;
+    // Shown on /api/bull so failures can be diagnosed from outside. Public: keep only the first line, with any
+    // URL (an RPC URL can carry an API key) and long hex blobs (calldata) removed.
+    const why = String(e?.shortMessage || e?.message || e).split('\n')[0]
+      .replace(/https?:\/\/\S+/g, '[url]').replace(/0x[0-9a-fA-F]{66,}/g, '0x…').slice(0, 140);
+    this.#note('failed', { error: why });
     // Two failures in a row pause Bull for 30 minutes; contracts are paid directly meanwhile.
     this.fails = (this.fails || 0) + 1;
     if (this.fails >= 2) { this.pausedUntil = Date.now() + 30 * 60_000; this.fails = 0; }
@@ -206,10 +216,10 @@ export class BullEscrow {
     return {
       enabled: this.live, dailyCap: this.dailyCap, today: this.today, paused: Date.now() < this.pausedUntil,
       locked: this.stats.locked, released: this.stats.released, refunded: this.stats.refunded, failed: this.stats.failed,
-      volume: this.stats.volume, recent: this.stats.recent.map((r) => ({ ...r, url: pageUrl(r.id) })),
+      volume: this.stats.volume, recent: this.stats.recent.map((r) => (r.id ? { ...r, url: pageUrl(r.id) } : r)),
       about: 'Build contracts on Insula settle through Bull arbiter escrow on Robinhood Chain: the client locks the fee in $INSULA, the island attests when the building is finished, and the builder is paid by the contract.',
     };
   }
 
-  save() { return { locked: this.stats.locked, released: this.stats.released, refunded: this.stats.refunded, failed: this.stats.failed, volume: this.stats.volume, recent: this.stats.recent }; }
+  save() { return { day: this.day, today: this.today, locked: this.stats.locked, released: this.stats.released, refunded: this.stats.refunded, failed: this.stats.failed, volume: this.stats.volume, recent: this.stats.recent }; }
 }
