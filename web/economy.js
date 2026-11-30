@@ -10,6 +10,7 @@ const ITEMS = [
   { id: 'wood', label: 'Wood', color: '#d95926' },
   { id: 'ore', label: 'Ore', color: '#199e70' },
   { id: 'grain', label: 'Grain', color: '#c98500' },
+  { id: 'fruit', label: 'Fruit', color: '#e0483a' },
 ];
 const RANGES = [{ id: '24h', label: '24H', ms: 864e5 }, { id: '3d', label: '3D', ms: 3 * 864e5 }, { id: 'all', label: 'All', ms: Infinity }];
 

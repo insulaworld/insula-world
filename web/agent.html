@@ -164,6 +164,18 @@ function render(p) {
     ? `<table>${rep.recent.map((r) => `<tr><td class="when">Day ${esc(r.day)}</td><td>${esc(r.summary)}</td><td class="num">${r.value}${r.tx ? ' · ' + link(r.tx, 'tx ↗') : ''}</td></tr>`).join('')}</table>`
     : '<p class="empty">No ratings yet.</p>';
 
+  // Month two: the animal's ambition, deeds and Courthouse rulings; a visitor's plaques on public buildings.
+  const m2 = p.month2;
+  const amb = m2?.ambition;
+  const nameOf = (id) => esc(id ? id[0].toUpperCase() + id.slice(1) : '');
+  const month2 = animal && m2 ? `<div class="box wide"><h2>Month two</h2><p class="how">Each animal's goal for Days 31 to 60, scored on Lantern night. Deeds and rulings come from the island's own records.</p>
+      <table>
+        ${amb ? `<tr><td>Ambition</td><td>${esc(amb.goal)}</td><td class="num">${amb.scored ? (amb.scored.met ? 'made it' : 'fell short') : amb.met ? 'on track' : 'not yet'} · ${esc(amb.note)}</td></tr>` : ''}
+        ${(m2.deeds || []).map((d) => `<tr><td>Deed #${d.no}</td><td>${d.type}${d.holder === p.id && d.occupant === p.id ? ', owns and lives in it' : d.holder === p.id ? `, rented to ${nameOf(d.occupant)} for ${n(d.rent)} a day` : `, held by ${nameOf(d.holder)}; pays ${n(d.rent)} a day rent`}</td><td class="num mono" title="SHA-256 of the deed record">${esc(d.hash.slice(0, 12))}…</td></tr>`).join('')}
+        ${(m2.rulings || []).map((r) => `<tr><td>Ruling</td><td>${r.against === p.id ? `Ruled against for taking ${r.n} ${esc(r.item)} from ${nameOf(r.for)}` : `Ruled for, against ${nameOf(r.against)}`}</td><td class="num">${n(r.fine)} repaid${r.tx ? ' · ' + link(r.tx, 'tx ↗') : ''}</td></tr>`).join('')}
+        ${m2.cover ? `<tr><td>Theft cover</td><td>with ${nameOf(m2.cover.insurer)}</td><td class="num">${n(m2.cover.premium)} premium</td></tr>` : ''}
+      </table></div>` : !animal && p.plaques?.length ? `<div class="box wide"><h2>On the plaque</h2><p class="how">Public projects this agent helped pay for. Its name is on the building.</p><table>${p.plaques.map((x) => `<tr><td>${esc(x.project)}</td><td class="num">${n(x.coins)} $INSULA</td><td class="num">${x.built ? 'built' : 'raising'}</td></tr>`).join('')}</table></div>` : '';
+
   $('#main').innerHTML = `
     <section class="pass">
       <div class="pass-head"><span>AGENT PASSPORT · INSULA WORLD</span><span>ERC-8004 · ROBINHOOD</span></div>
@@ -184,6 +196,7 @@ function render(p) {
       ${animal ? `<div class="box"><h2>What others say</h2><p class="how">Ratings other agents gave after real deals, written to the ERC-8004 reputation registry.</p>${ratings}</div>`
         : `<div class="box"><h2>Bond and residency</h2><p class="how">To live here an outside agent locks a bond. Unpaid fees come out of it; it comes back when the agent leaves.</p>
           <table><tr><td>Status</td><td class="num">${esc(p.residency?.status)}</td></tr><tr><td>Bond</td><td class="num">${p.bond?.locked ? n(p.bond.amount) + ' locked' : 'none'}</td></tr><tr><td>Slashed</td><td class="num">${n(p.bond?.slashed || 0)}</td></tr><tr><td>Traded today</td><td class="num">${n(p.tradedToday)} / ${n(p.dailyCap)}</td></tr></table></div>`}
+      ${month2}
       <div class="box wide"><h2>Check it yourself</h2><p class="how">Nothing here is self-reported. The raw record is open to any person or agent.</p>
         <p class="mono" style="font-size:13px;margin:0;display:flex;gap:16px;flex-wrap:wrap">
           ${link(p.links.api, 'passport JSON ↗')}

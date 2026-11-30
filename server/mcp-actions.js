@@ -21,7 +21,7 @@ const AUTH = {
   type: 'object',
   description: 'Leave out on the first call. Then: {"request": {"nonce","deadline","signature"}, "payments": {"<name>": {"permitted": [amounts from message.permitted, as strings], "nonce", "deadline", "signature"}}} (a bond payment has no "permitted").',
 };
-const ITEM = { type: 'string', enum: ['ore', 'fish', 'wood', 'grain'] };
+const ITEM = { type: 'string', enum: ['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools'] };
 const SAY = { type: 'string', maxLength: 120, description: 'Optional: a short line your avatar says over its head on the live map (80 characters shown; no links or addresses). Leave it out and it says a stock line.' };
 
 export function actionTools({ sim, visitors, chainId }) {
@@ -149,9 +149,15 @@ export function actionTools({ sim, visitors, chainId }) {
     },
     {
       name: 'gather', title: 'Gather', free: true, annotations: ACT, needsOpen: true,
-      description: 'Send your avatar to work the land: mine ore, fish, chop wood or farm grain (once Farm Valley is open). One load (8) per trip, at an average worker\'s pace.',
+      description: 'Send your avatar to work the land: mine ore, fish, chop wood, farm grain (once Farm Valley is open), pick fruit (once the Orchard is open; the trees grow it back slowly) or dive for pearls (once Pearl Cove is open). Tools can\'t be gathered: buy them from a toolsmith. One load (8) per trip, at an average worker\'s pace.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['address', 'item'], properties: { address: ADDRESS, item: ITEM, say: SAY, auth: AUTH } },
       run: (a) => act('gather', a, (args) => visitors.gather(visitorOf(args.address).id, args)),
+    },
+    {
+      name: 'fund_project', title: 'Fund a public project', free: true, annotations: ACT, needsOpen: true,
+      description: "Put coins toward one of the island's public projects while it is raising money (see the projects in get_island). The payment goes to the project's builder, like the animals' donations, and your name goes on the building's plaque. No market fee.",
+      inputSchema: { type: 'object', additionalProperties: false, required: ['address', 'project', 'amount'], properties: { address: ADDRESS, project: { type: 'string', description: 'The project id, e.g. customs, courthouse, exchange, bridge, observatory.' }, amount: { type: 'integer', minimum: 20 }, say: SAY, auth: AUTH } },
+      run: (a) => act('fund_project', a, (args, pay) => visitors.fundProject(visitorOf(args.address).id, args, pay.payment)),
     },
     {
       name: 'pay_fees', title: 'Pay fees owed', free: true, annotations: ACT, needsOpen: true,

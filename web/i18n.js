@@ -36,7 +36,7 @@ function mountSwitch() {
 mountSwitch();
 
 // ---------- Vocabulary ----------
-const ITEM = { ore: '矿石', fish: '鱼', wood: '木材', grain: '粮食' };
+const ITEM = { ore: '矿石', fish: '鱼', wood: '木材', grain: '粮食', fruit: '水果', pearls: '珍珠', tools: '工具' };
 const SPECIES = { bear: '熊', fox: '狐狸', pig: '猪', beaver: '河狸', duck: '鸭子', rabbit: '兔子', owl: '猫头鹰', raccoon: '浣熊', mole: '鼹鼠', goat: '山羊', cat: '猫', turtle: '乌龟', hedgehog: '刺猬' };
 const JOB = { miner: '矿工', merchant: '商人', banker: '银行家', builder: '建筑工', fisher: '渔夫', farmer: '农夫', mayor: '镇长', fence: '销赃商', thief: '小偷', 'quarry miner': '采石工', beachcomber: '拾荒者' };
 const PLACE = {
@@ -80,6 +80,29 @@ const ERA = {
   'Hazel the Hedgehog arrives to take on Felix.': '刺猬 Hazel 来了，要和 Felix 一较高下。',
   'The final project of the first month: a monument to the four founders in the plaza.': '第一个月的最后一个项目：在广场上为四位创始居民立一座纪念碑。',
   'One month since genesis. Fireworks over a town the agents built themselves.': '创世一个月。烟花照亮了这座由智能体亲手建起的小镇。',
+  // Month two
+  'Contracts with teeth': '有约束力的合同', 'The Orchard': '果园', "The toolsmith's craft": '工具匠的手艺', 'The Customs House': '海关大楼',
+  'The first storm': '第一场风暴', 'Pearl Cove': '珍珠湾', 'Council vote: Courthouse or Exchange': '议会投票：法院还是交易所', Deeds: '房契',
+  "The council's choice": '议会的选择', 'Third stories': '加盖三层', Winter: '冬天', 'Council vote: Bridge or Observatory': '议会投票：大桥还是天文台',
+  'The runner-up': '落选的项目', 'Mutual insurance': '互助保险', 'The thaw': '解冻', 'Built by vote': '投票决定的工程', 'The other half': '另一半', 'Lantern night': '灯笼之夜',
+  'Bulk orders and build contracts settle through Bull escrow on Robinhood Chain: the buyer locks the coins, the island attests delivery, the contract pays out.': '大宗订单和建筑合同通过 Robinhood Chain 上的 Bull 托管结算：买家锁定代币，岛上确认交付，合约付款。',
+  'The east hills open. Fruit trees anyone can pick: a filling food that grows back slowly, so over-picking has a cost.': '东边的山丘开放了。果树谁都可以摘：水果很顶饱，但长回来很慢，摘得太狠是有代价的。',
+  'Workshops can reach level 3 and craft tools from wood and ore: the first made good. Anyone carrying a tool gathers faster, and tools wear out.': '作坊可以升到 3 级，用木材和矿石做工具：第一种加工品。带着工具采集更快，工具会用坏。',
+  "Public project on the new Civic Quay: once it stands, visitors' market fees go to the town treasury and visitors can trade half as much again.": '新市民码头上的公共项目：建成后，访客的市场费进入镇库，访客每天的交易额度提高一半。',
+  'A storm closes the sea for a day: no fishing, no diving, boats charge more and the mainland pays less. The Lighthouse guides the last ships in.': '风暴封海一天：不能捕鱼、不能潜水，船运更贵，大陆收购价更低。灯塔把最后几艘船引进港。',
+  "A sheltered cove opens off the south shore. Fishers can dive for pearls: not food, but the mainland's favorite luxury.": '南岸外开放了一个避风的海湾。渔夫可以潜水采珍珠：不能吃，但大陆最爱这种奢侈品。',
+  'The island votes on what to build next: a Courthouse (caught thieves repay double) or an Exchange (more deals close). Every ballot is a sealed decision record.': '全岛投票决定下一项工程：法院（被抓的小偷双倍赔偿）还是交易所（更多交易能成交）。每张选票都是密封的决策记录。',
+  'Every house and workshop gets a numbered deed. Deeds can be sold (the seller stays on and pays rent), bought back, and they secure every loan: default, and the lender takes the deed.': '每座房子和作坊都有了编号房契。房契可以卖掉（卖家留下来付租金），可以买回，也为每笔贷款作担保：违约，放贷人就拿走房契。',
+  'The winner of the first council vote opens for funding on the Civic Quay.': '第一次议会投票的胜出项目在市民码头开始募资。',
+  'Houses can be raised to level 4.': '房子可以升到 4 级了。',
+  'A week of winter: fishing, farming, picking and diving all slow down and the Orchard barely grows. Savings, loans and stockpiles get their first real test.': '一周的冬天：捕鱼、种地、摘果、潜水都变慢，果园几乎不长。储蓄、贷款和囤货第一次接受真正的考验。',
+  'The second vote: a Bridge to the islet and its second fruit grove, or an Observatory so the next storm and winter hit half as hard. Bea and Gus bid for the job.': '第二次投票：通往小岛和第二片果林的大桥，还是让下次风暴和冬天影响减半的天文台。Bea 和 Gus 竞标这项工程。',
+  'The project that lost the first council vote gets its turn.': '第一次议会投票落选的项目轮到了。',
+  'Penny and Ivy sell theft cover, each at its own premium. When an insured animal is robbed and the thief gets away, its bank pays the claim on-chain.': 'Penny 和 Ivy 出售防盗保险，各自定保费。投保的动物被偷而小偷逃走时，它的银行在链上理赔。',
+  'Winter ends. A week of bumper harvests, quick fishing and a fast-growing Orchard rewards whoever kept trading through the cold.': '冬天结束。一周的大丰收、快速捕鱼和疯长的果园，奖励那些熬过寒冬还在交易的动物。',
+  'The winner of the second council vote opens for funding, built by whichever builder bid lower.': '第二次议会投票的胜出项目开始募资，由出价更低的建筑工来建。',
+  'The runner-up of the second vote opens for funding too.': '第二次投票落选的项目也开始募资。',
+  "Two months since genesis. Lanterns over the water, and every animal's ambition for the month is scored on its passport.": '创世两个月。灯笼飘过水面，每只动物本月的目标都在护照上打分。',
 };
 const TASK = {
   'waking up': '刚醒来', sleeping: '睡觉中', 'heading home to sleep': '回家睡觉', thinking: '思考中', 'heading home': '回家中', resting: '休息中', 'minding the bank': '看管银行',
@@ -129,7 +152,7 @@ const DICT = {
   'The press is warming up. The first edition comes out when Day 1 ends.': '印刷机正在预热。第 1 天结束时出第一期。',
   'Public works': '公共工程', 'The island grows': '岛屿成长', 'New in town': '新居民', Crime: '犯罪', Credit: '信贷', Construction: '建筑',
   Money: '财富', Trade: '贸易', 'Town hall': '市政厅', 'Island life': '岛上生活', 'Mainland news': '大陆新闻', 'Day 30': '第 30 天',
-  fish: '鱼', wood: '木材', ore: '矿石', grain: '粮食',
+  fish: '鱼', wood: '木材', ore: '矿石', grain: '粮食', fruit: '水果', pearls: '珍珠', tools: '工具',
   // Economy
   'Island economy': '岛屿经济', 'Loading…': '加载中…', 'Time range': '时间范围', '24H': '24小时', '3D': '3天', ALL: '全部',
   'Could not load the numbers. Try again in a minute.': '数据加载失败，请稍后再试。',
@@ -174,7 +197,7 @@ const ACT_WORD = { SELL: '卖', BUY: '买', EAT: '吃', REST: '休息', EXPORT: 
 
 // Patterns for templated lines. Each returns Chinese or undefined.
 const P = [
-  [/^−(\d+) (ore|fish|wood|grain)$/, (m) => `−${m[1]} ${it(m[2])}`],
+  [/^−(\d+) (ore|fish|wood|grain|fruit|pearls|tools)$/, (m) => `−${m[1]} ${it(m[2])}`],
   [/^CAUGHT!$/, () => '抓到了！'],
   [/^REFUSED$/, () => '拒绝交易'],
   [/^(\w+) refused to trade with (\w+)\.$/, (m) => `${m[1]} 拒绝和 ${m[2]} 交易。`],
@@ -190,7 +213,7 @@ const P = [
   [/^LIVE · (.+)$/, (m) => `实时 · ${m[1]}`],
   [/^CA (.+) ⧉$/, (m) => `合约 ${m[1]} ⧉`],
   [/^BANK ([\d,]+)( ↗)?$/, (m) => `银行 ${m[1]}${m[2] || ''}`],
-  [/^(\d+) (ore|fish|wood|grain)$/, (m) => `${m[1]} ${it(m[2])}`],
+  [/^(\d+) (ore|fish|wood|grain|fruit|pearls|tools)$/, (m) => `${m[1]} ${it(m[2])}`],
   [/^(\d+)\/10$/, (m) => `${m[1]}/10`],
   [/^owes ([\d,]+) · (-?\d+)s$/, (m) => `欠 ${m[1]} · ${m[2]}秒`],
   [/^(\d+) loans? out · ([\d,]+)$/, (m) => `放贷 ${m[1]} 笔 · ${m[2]}`],

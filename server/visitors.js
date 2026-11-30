@@ -219,6 +219,10 @@ export class Visitors {
     const n = (x) => Number(x);
     switch (action) {
       case 'move_in': return { bond: p.bondTypedData(RULES.bond), fee: p.paymentTypedData(this.#feeAmounts(RULES.entryFee)) };
+      case 'fund_project': {
+        if (!intIn(args.amount, 20, 100_000)) fail('bad_request', 'amount must be a whole number of coins, at least 20.');
+        return { payment: p.paymentTypedData([n(args.amount)]) };
+      }
       case 'post_offer': {
         if (args.side !== 'sell' && args.side !== 'buy') fail('bad_request', "side must be 'sell' or 'buy'.");
         this.#checkTrade(args.item, args.qty, args.price);
@@ -300,7 +304,7 @@ export class Visitors {
   }
 
   #spend(v, coins) {
-    if (v.day.coins + coins > RULES.dailyCoins) fail('daily_cap', `That would pass your daily trade cap (${RULES.dailyCoins} $INSULA per island day; ${RULES.dailyCoins - v.day.coins} left).`);
+    if (v.day.coins + coins > this.dailyCap()) fail('daily_cap', `That would pass your daily trade cap (${this.dailyCap()} $INSULA per island day; ${this.dailyCap() - v.day.coins} left).`);
     v.day.coins += coins;
   }
 
@@ -309,16 +313,25 @@ export class Visitors {
   feeOf(amount) { return Math.max(1, Math.round((amount * RULES.feeBps) / 10_000)); }
 
   // Always two legs, burned half first (it may be 0), so a signed payment lines up with them.
+  // Half of every fee is burned; the rest goes to the bank, or (once the Customs House stands) to the mayor's
+  // treasury, which spends it on public works.
   #feeLegs(fee) {
     const burn = Math.floor(fee * RULES.burnShare);
-    return [{ to: BURN, amount: burn }, { to: 'bank', amount: fee - burn }];
+    return [{ to: BURN, amount: burn }, { to: this.#treasuryTo(), amount: fee - burn }];
   }
+  #treasuryTo() {
+    const mayor = this.sim.projectDone?.('customs') && this.sim.election?.mayorId?.();
+    return mayor && this.sim.agents[mayor] ? mayor : 'bank';
+  }
+  // Visitors may trade half as much again each day once the Customs House stands.
+  dailyCap() { return Math.round(RULES.dailyCoins * (this.sim.projectDone?.('customs') ? 1.5 : 1)); }
   #feeAmounts(fee) { return this.#feeLegs(fee).map((l) => l.amount); }
 
   #countFee(fee, market = true) {
     const burn = Math.floor(fee * RULES.burnShare);
     if (market) this.totals.fees += fee;
     this.totals.burned += burn;
+    if (this.#treasuryTo() !== 'bank') this.sim.election?.onTax?.(fee - burn);
   }
 
   // A fee the visitor pays on its own (when it was paid, not paying: selling to an animal or the mainland).
@@ -382,7 +395,7 @@ export class Visitors {
     this.#checkTrade(item, qty, price);
     if ([...this.offers.values()].filter((o) => o.by === v.id && o.status === 'open').length >= RULES.maxOffers) fail('too_many_offers', `At most ${RULES.maxOffers} open offers.`);
     const total = qty * price, fee = this.feeOf(total);
-    if (v.day.coins + total > RULES.dailyCoins) fail('daily_cap', `That would pass your daily trade cap (${RULES.dailyCoins - v.day.coins} $INSULA left today).`);
+    if (v.day.coins + total > this.dailyCap()) fail('daily_cap', `That would pass your daily trade cap (${this.dailyCap() - v.day.coins} $INSULA left today).`);
     // A signed payment (a buy offer's price, a sell offer's fee) belongs to one offer only.
     if (auth?.nonce != null && [...this.offers.values()].some((o) => o.by === v.id && (o.status === 'open' || o.status === 'taken') && o.auth?.nonce != null && String(o.auth.nonce) === String(auth.nonce))) {
       fail('permit_in_use', 'That signed payment is already attached to another open offer; sign a new one.');
@@ -642,26 +655,44 @@ export class Visitors {
 
   // ---------- Gathering: a visitor can work the land like anyone (average skill) ----------
 
+  // ---------- Public works: a visitor can fund the island's projects (month two) ----------
+  async fundProject(vid, { project, amount, say } = {}, auth) {
+    const v = await this.#begin(vid, { auth });
+    const p = this.sim.fundable().find((x) => x.id === project);
+    if (!p) fail('bad_request', `Nothing called ${project} is raising money. Open now: ${this.sim.fundable().map((x) => x.id).join(', ') || 'none'}.`);
+    if (!intIn(amount, 20, Math.max(20, p.left))) fail('bad_request', `amount must be a whole number from 20 to ${Math.max(20, p.left)} (what the ${p.label} still needs).`);
+    const text = `Visitor ${v.id} funded the ${p.label} with ${amount} coins`;
+    let res;
+    try {
+      res = await this.payer.collect({ from: v.address, legs: [{ to: p.builder, amount }], memo: `Insula visitor ${v.id} | ${text}`, auth });
+    } catch (e) { fail('payment_failed', e.message); }
+    v.stats.funded = (v.stats.funded || 0) + amount;
+    this.sim.visitorFunded(v, project, amount, res);
+    this.#say(v, say, `For the ${p.label}!`);
+    return { ok: true, project, amount, plaque: true, tx: res.url || res.sig };
+  }
+
   async gather(vid, { item, say } = {}) {
     const v = await this.#begin(vid, { busy: true });
-    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item)) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().join(', ')}.`);
+    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item) || RESOURCES[item].crafted) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().filter((i) => !RESOURCES[i].crafted).join(', ')}.`);
     const n = Math.min(CARRY, RULES.maxHold - v.inv[item]);
     if (n <= 0) fail('too_much', `You can hold at most ${RULES.maxHold} ${item}.`);
     const per = RESOURCES[item].base;
     v.busy = `gathering ${item}`;
     v.stroll = null;
-    this.#say(v, say, { ore: 'Off to dig some ore.', fish: 'Gone fishing.', wood: 'Time to chop some wood.', grain: 'Heading to the fields.' }[item]);
+    this.#say(v, say, { ore: 'Off to dig some ore.', fish: 'Gone fishing.', wood: 'Time to chop some wood.', grain: 'Heading to the fields.', fruit: 'Off to pick some fruit.', pearls: 'Going diving for pearls.' }[item]);
     const a = v.avatar;
     (async () => {
       try {
         const spot = this.sim.workSpot(a, item);
-        a.task = `walking to ${{ ore: 'dig', fish: 'fish', wood: 'chop wood', grain: 'the fields' }[item]}`;
+        a.task = `walking to ${{ ore: 'dig', fish: 'fish', wood: 'chop wood', grain: 'the fields', fruit: 'the orchard', pearls: 'Pearl Cove' }[item]}`;
         await Promise.race([a.walkTo(spot.x, spot.z), sleep(40_000)]);
         if (spot.face) a.heading = Math.atan2(spot.face.x - a.x, spot.face.z - a.z);
         a.task = RESOURCES[item].verb;
-        a.activity = { ore: 'mining', fish: 'fishing', wood: 'chopping', grain: 'farming' }[item];
+        a.activity = { ore: 'mining', fish: 'fishing', wood: 'chopping', grain: 'farming', fruit: 'picking', pearls: 'diving' }[item];
         for (let i = 0; i < n && v.status === 'resident'; i++) {
           await sleep(per * (0.85 + Math.random() * 0.3));
+          if (item === 'fruit' && !this.sim.takeFruit()) break; // the trees are picked bare
           v.inv[item]++;
         }
       } catch (e) { console.error('[visitors] gather', e.message); }
@@ -690,7 +721,7 @@ export class Visitors {
     if (!v.avatar || Math.random() > 0.35 || Date.now() - (v.saidAt || 0) < 60_000) return;
     if (v.avatar.say && v.avatar.say.until > Date.now()) return;
     const held = Object.entries(v.inv).filter(([, n]) => n >= RULES.minLot).map(([i]) => i);
-    const done = RULES.dailyCoins - (v.day?.n === this.sim.genesisDay() ? v.day.coins : 0) < 100;
+    const done = this.dailyCap() - (v.day?.n === this.sim.genesisDay() ? v.day.coins : 0) < 100;
     const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
     const lines = done ? ['Done trading for today.', 'Day\'s work is done.', 'Back at it tomorrow.']
       : where === 'dock' ? ['Any boats from the mainland?', 'Watching the boats come in.', 'The mainland pays less, but it always pays.']
@@ -794,7 +825,7 @@ export class Visitors {
     return {
       open: this.open, residents: this.residents().length, cap: RULES.cap, inviteOnly: ALLOW.size > 0,
       safety: this.watch ? this.watch.view() : null, paused: this.closedReason ? { reason: this.closedReason } : null,
-      rules: { bond: RULES.bond, entryFee: RULES.entryFee, marketFeePct: RULES.feeBps / 100, burnSharePct: RULES.burnShare * 100, dailyTradeCap: RULES.dailyCoins, lots: [RULES.minLot, RULES.maxLot], maxOffers: RULES.maxOffers, offerMinutes: RULES.offerTtlMs / 60_000 },
+      rules: { bond: RULES.bond, entryFee: RULES.entryFee, marketFeePct: RULES.feeBps / 100, burnSharePct: RULES.burnShare * 100, dailyTradeCap: this.dailyCap(), lots: [RULES.minLot, RULES.maxLot], maxOffers: RULES.maxOffers, offerMinutes: RULES.offerTtlMs / 60_000 },
       totals: { ...this.totals },
       board: this.board(),
     };

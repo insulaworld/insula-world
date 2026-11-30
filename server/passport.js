@@ -78,8 +78,20 @@ export class Passports {
       holdings: { coins: Math.round(a.balance ?? 0), inv: a.inv },
       partners: this.#partners(id),
       deals,
+      month2: this.#month2(id),
       links: { api: `/api/passport/${id}`, credit: `/api/credit/${id}`, reputation: `/api/reputation/${id}` },
     };
+  }
+
+  // Month two: the animal's ambition for the month, the deeds it holds or rents, and Courthouse rulings.
+  #month2(id) {
+    const sim = this.sim;
+    const civ = sim.civics;
+    if (!civ) return null;
+    const deeds = civ.deeds ? Object.values(civ.deeds).filter((d) => d.holder === id || d.occupant === id).map((d) => ({ no: d.no, type: d.type, holder: d.holder, occupant: d.occupant, rent: d.rent || 0, hash: d.hash })) : null;
+    const rulings = (sim.rulings || []).filter((r) => r.against === id || r.for === id).slice(-8).reverse();
+    const cover = civ.coverOf?.(id);
+    return { ambition: civ.progress(id), deeds, rulings, cover: cover ? { insurer: cover.insurer, until: cover.until, premium: cover.premium } : null };
   }
 
   #visitor(v) {
@@ -108,6 +120,7 @@ export class Passports {
       bond: { amount: active ? rules.bond : 0, locked: active, slashed: v.slashed || 0, owedFees: v.owedFees || 0 },
       stats: v.stats,
       tradedToday: v.tradedToday, dailyCap: rules.dailyTradeCap,
+      plaques: Object.values(this.sim.projects || {}).filter((p) => p.visitors?.[v.id]).map((p) => ({ project: p.id, coins: p.visitors[v.id], built: p.status === 'done' })),
       holdings: { inv: v.inv },
       partners: [...tally.values()].sort((a, b) => b.trades - a.trades).slice(0, 6),
       deals: feed.filter((e) => e.url).slice(-12).reverse().map((e) => ({ text: String(e.text || '').replace(`visitor ${v.id}`, v.name), amount: e.amount, kind: e.kind || null, ts: e.ts, url: e.url })),

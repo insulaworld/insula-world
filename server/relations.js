@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ITEMS = new Set(['ore', 'fish', 'wood', 'grain']);
+const ITEMS = new Set(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools']);
 const blank = () => ({ trades: 0, volume: 0, noDeals: 0, contracts: 0, contractVolume: 0, loans: 0, loanVolume: 0, repaid: 0, defaults: 0, thefts: 0, caught: 0, last: 0 });
 
 export class Relations {
@@ -72,7 +72,7 @@ export class Relations {
           if (!this.isAgent(t.from) || !this.isAgent(t.to)) continue;
           const text = t.text || '';
           const p = this.pair(t.from, t.to), amt = Math.round(t.amount || 0);
-          if (/ bought \d+ (ore|fish|wood|grain) from /.test(text)) { p.trades++; p.volume += amt; this.give(t.from, t.to, amt); }
+          if (/ bought \d+ (ore|fish|wood|grain|fruit|pearls|tools) from /.test(text)) { p.trades++; p.volume += amt; this.give(t.from, t.to, amt); }
           else if (/ lent /.test(text)) { p.loans++; p.loanVolume += amt; }
           else if (/ repaid /.test(text)) p.repaid++;
           else if (/hired|to build|contract/i.test(text)) { p.contracts++; p.contractVolume += amt; this.give(t.from, t.to, amt); }

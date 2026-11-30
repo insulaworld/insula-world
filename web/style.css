@@ -967,3 +967,12 @@ button.vote-why { font: 500 11.5px var(--body); border: 0; background: rgba(255,
 #cams button { white-space: nowrap; }
 /* Bull escrow settlements in the ledger */
 #trades li .tx a.bull { color: #000; background: var(--accent); border-radius: 6px; padding: 1px 7px; font-weight: 600; text-decoration: none; }
+
+/* Month two: progress toward an earned unlock, and the council's running vote, on the story panel. */
+.rm-progress { margin-top: 10px; }
+.rm-progress .row { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); }
+.rm-progress .row span:last-child { font-family: var(--mono); }
+.rm-progress .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin-top: 5px; }
+.rm-progress .bar div { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.6s; }
+.rm-vote { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px; }
+.rm-vote b { display: block; color: var(--accent); font-weight: 500; margin-bottom: 2px; }

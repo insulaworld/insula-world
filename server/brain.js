@@ -7,7 +7,7 @@
 // With ANTHROPIC_API_KEY set, an LLM makes every decision. Without it, a utility-based
 // fallback brain decides from the same information and writes its reasoning from real numbers.
 
-import { PRICES, MAINLAND, EXPORT_FLOOR, LOAN, CARRY } from './agents.js';
+import { PRICES, MAINLAND, EXPORT_FLOOR, LOAN, CARRY, TOOL } from './agents.js';
 
 const API_KEY = typeof process !== 'undefined' ? process.env?.ANTHROPIC_API_KEY : undefined;
 const MODEL = (typeof process !== 'undefined' && process.env?.LLM_MODEL) || 'claude-haiku-5-5';
@@ -166,7 +166,7 @@ const invShort = (inv, items) => items.filter((i) => inv[i]).map((i) => `${inv[i
 // Food over the pantry is rotting away: say so plainly, with the numbers.
 function spoilNote(ctx) {
   const keep = ctx.self.pantry ?? 12;
-  const rot = ['fish', 'grain'].filter((i) => (ctx.self.inv[i] || 0) > keep).map((i) => `${ctx.self.inv[i]} ${i}`);
+  const rot = ['fish', 'grain', 'fruit'].filter((i) => (ctx.self.inv[i] || 0) > keep).map((i) => `${ctx.self.inv[i]} ${i}`);
   return rot.length ? `\nSPOILING: you hold ${rot.join(' and ')}, but only ${keep} of each stays fresh; about 12% of the rest rots every minute. Sell it, ship it or eat it.` : '';
 }
 
@@ -221,7 +221,7 @@ function situation(ctx) {
   return [
     s.hunger >= 6 ? 'hungry' : s.hunger >= 3 ? 'peckish' : 'fed',
     Object.values(s.inv).some((v) => v >= CARRY - 1) ? 'full' : '',
-    ['fish', 'grain'].some((i) => (s.inv[i] || 0) > (s.pantry ?? 12)) ? 'spoiling' : '',
+    ['fish', 'grain', 'fruit'].some((i) => (s.inv[i] || 0) > (s.pantry ?? 12)) ? 'spoiling' : '',
     Math.floor(Math.log2(Math.max(1, s.coins))),
     ctx.loan ? (ctx.loan.due - Date.now() < 90_000 ? 'loan-due' : 'loan') : '',
     ctx.myJobs?.length || 0,
@@ -294,7 +294,7 @@ export async function decide(agent, ctx, options) {
   }
   // Hoarding far more than anyone can use: ship the extra to the mainland (the bank pays for it on-chain).
   // Breaks up haggling loops over a glut and sends the agent back to work with room in its pack.
-  const SURPLUS = { wood: 80, ore: 50, fish: 30, grain: 30 };
+  const SURPLUS = { wood: 80, ore: 50, fish: 30, grain: 30, fruit: 30 };
   const glut = Object.entries(SURPLUS)
     .map(([item, max]) => ({ item, max, have: ctx.self.inv?.[item] || 0, opt: options.find((o) => o.id === `export:${item}`) }))
     .filter((g) => g.opt && g.have > g.max)
@@ -338,13 +338,33 @@ export async function decide(agent, ctx, options) {
 // roadmap stuck. So some ambitious moves happen by rule, at set odds, whenever an agent can afford them:
 // building a home, then a workshop, chipping in to public projects, the builder building for themself,
 // the mayor spending the treasury, and Rico's night jobs. Everything else stays the AI's call.
+// Tools (month two): toolsmiths craft them and sell to whoever has none; gatherers without one buy one.
+// Used by both the AI path (as a nudge) and the rule brain.
+function toolsRule(ctx, options) {
+  const s = ctx.self;
+  const find = (fn) => options.filter(fn).sort(() => Math.random() - 0.5)[0];
+  const pickOf = (o, qty, thought, price = null) => ({ option: o, qty, price, thought, say: null, brain: 'rule' });
+  const craft = find((x) => x.action === 'craft');
+  if (craft && (s.inv.tools || 0) < 3 && Math.random() < 0.5) return pickOf(craft, craft.maxQty, `Wood and ore on hand and a level-3 workshop. Every tool I make sells for about ${PRICES.tools.fair}.`);
+  if ((s.inv.tools || 0) >= 2 && Math.random() < 0.5) {
+    const o = options.filter((x) => x.action === 'sell' && x.item === 'tools')
+      .find((x) => { const other = ctx.others.find((y) => y.id === x.with); return other && !(other.inv.tools > 0) && other.coins > PRICES.tools.fair * 2; });
+    if (o) return pickOf(o, 1, `${o.withName} works without a tool. One of mine makes them ${Math.round((TOOL.boost - 1) * 100)}% faster; that's worth ${PRICES.tools.fair} to them.`, PRICES.tools.fair);
+  }
+  if (!(s.inv.tools > 0) && s.coins > 300 && Math.random() < 0.2) {
+    const o = options.filter((x) => x.action === 'buy' && x.item === 'tools').sort(() => Math.random() - 0.5)[0];
+    if (o) return pickOf(o, 1, `I gather all day with my bare paws. A tool from ${o.withName} pays for itself in a few trips.`, PRICES.tools.fair);
+  }
+  return null;
+}
+
 function growthNudge(agent, ctx, options) {
   const s = ctx.self;
   // A builder with paid jobs works through them: get the materials, then build. That's a contract, not a whim.
   if (ctx.role === 'builder' && ctx.myJobs?.length) return fallbackDecide(agent, ctx, options);
   if (s.hunger >= 7) return null;
   const keep = s.pantry ?? 12;
-  for (const item of ['fish', 'grain']) {
+  for (const item of ['fish', 'grain', 'fruit']) {
     const extra = (s.inv[item] || 0) - keep;
     if (extra > 15 && Math.random() < 0.3) {
       const o = options.find((x) => x.action === 'export' && x.item === item);
@@ -358,6 +378,9 @@ function growthNudge(agent, ctx, options) {
     const o = find((x) => x.action === 'steal');
     if (o) return pickOf(o, o.maxQty, `Dark out. ${o.withName} is carrying ${o.maxQty} ${o.item} and not looking. Easy pickings.`);
   }
+  const tools = toolsRule(ctx, options);
+  if (tools) return tools;
+
   if (ctx.isMayor && ctx.treasury > 300 && Math.random() < (ctx.policy?.focus === 'relief' ? 0.2 : 0.5)) {
     const o = find((x) => x.action === 'fund');
     if (o) { const amt = Math.min(o.maxQty, r(ctx.treasury * (ctx.policy?.focus === 'relief' ? 0.3 : 0.6))); if (amt > 0) return pickOf(o, amt, `The treasury holds ${r(ctx.treasury)}. ${amt} goes to public works; that's what taxes are for.`); }
@@ -397,7 +420,7 @@ function growthNudge(agent, ctx, options) {
   return null;
 }
 
-const FOODS = ['fish', 'grain'];
+const FOODS = ['fish', 'grain', 'fruit'];
 const isFood = (i) => FOODS.includes(i);
 
 // What one unit is worth to this agent: food feeds you, materials matter most to builders with jobs.
@@ -406,6 +429,7 @@ function valueOf(agent, ctx, item) {
   const fair = PRICES[item].fair;
   if (isFood(item)) return fair * (1 + ctx.self.hunger / 9) * (1 + (1 - Math.min(ctx.self.skills[item], 1.5)) * 0.35);
   if (ctx.role === 'builder' && ctx.myJobs?.some((j) => (j[item] || 0) > 0)) return fair * 1.35;
+  if (item === 'tools') return fair * (ctx.self.inv?.tools > 0 ? 0.8 : 1.25); // your first tool is worth more than a spare
   return Math.max(ml(ctx, item), fair * EXPORT_FLOOR) * 1.25; // a flooded mainland doesn't make goods worthless
 }
 
@@ -469,6 +493,10 @@ function fallbackDecide(agent, ctx, options) {
     return choose(own, `Starving at ${s.hunger}/10 and nobody is selling food. I'll get my own ${own.item}.`);
   }
 
+  // Tools: craft, sell or buy one.
+  const tool = toolsRule(ctx, options);
+  if (tool) return choose(tool.option, tool.thought, { qty: tool.qty, price: tool.price });
+
   // 2. A night's work, for some.
   if (ctx.role === 'thief' && ctx.night) {
     const marks = options.filter((o) => o.action === 'steal').sort((a, b) => (PRICES[b.item].fair * b.maxQty) - (PRICES[a.item].fair * a.maxQty));
@@ -498,7 +526,7 @@ function fallbackDecide(agent, ctx, options) {
       .map((o) => ({ o, other: ctx.others.find((x) => x.id === o.with) }))
       .filter(({ other }) => other && other.coins > PRICES[item].fair * 2)
       .filter(({ other }) => (isFood(item)
-        ? (other.inv.fish || 0) + (other.inv.grain || 0) < 4 && (other.skills[item] < 1.2 || (other.inv[item] || 0) < 1)
+        ? (other.inv.fish || 0) + (other.inv.grain || 0) + (other.inv.fruit || 0) < 4 && (other.skills[item] < 1.2 || (other.inv[item] || 0) < 1)
         : (ctx.builderNeeds?.[other.id]?.[item] || 0) > 0))
       .filter(({ o }) => !ctx.refusals[`sell:${item}:${o.with}`] || Math.random() < 0.35)
       .sort((a, b) => a.other.skills[item] - b.other.skills[item] || (a.other.inv[item] || 0) - (b.other.inv[item] || 0));
@@ -588,6 +616,8 @@ function fallbackDecide(agent, ctx, options) {
     })
     .sort((a, b) => b.score - a.score);
   const best = work[0];
+  // Packs full of everything and nothing worth shipping: take a break rather than stand there.
+  if (!best) { const rest = options.find((o) => o.action === 'rest') || options[0]; return choose(rest, 'My packs are full and nobody is buying right now. Taking a breather.'); }
   return choose(best.o, `${best.o.item[0].toUpperCase() + best.o.item.slice(1)} pays best for me right now: skill x${s.skills[best.o.item]}, last price ${best.price}.`);
 }
 

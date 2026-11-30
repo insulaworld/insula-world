@@ -27,7 +27,7 @@ const ABI = [
 ];
 const iface = new Interface(ABI);
 const NEW_FEEDBACK = topicId('NewFeedback(uint256,address,uint64,int128,uint8,string,string,string,string,string,bytes32)');
-const ITEMS = new Set(['ore', 'fish', 'wood', 'grain']);
+const ITEMS = new Set(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools']);
 const TAG2 = 'insula-world';
 const BASE = () => env('PUBLIC_URL', 'https://insulaworld.com').replace(/\/$/, '');
 const blank = () => ({ bought: 0, sold: 0, built: 0, hired: 0, lent: 0, repaid: 0, defaults: 0, coins: 0, txs: [] });

@@ -7,12 +7,14 @@ import { Reporter } from './daily.js';
 import { groundY, zoneAt, harborDeck } from './world.js';
 import { relocate, LAYOUT_VERSION } from './layout.js';
 import {
-  AGENT_DEFS, PRICES, MAINLAND, EXPORT_FLOOR, RESOURCES, ITEMS, CARRY, FOOD, LOAN, BUILDINGS, PROJECTS,
+  AGENT_DEFS, PRICES, MAINLAND, EXPORT_FLOOR, RESOURCES, ITEMS, CARRY, FOOD, LOAN, BUILDINGS, PROJECTS, TOOL,
   HOUSE_HUNGER_SKIP, WORKSHOP_BOOST, START_COINS, upgradeCost,
 } from './agents.js';
 import { ERAS, DEFAULT_DAY_MS } from './eras.js';
 import * as brain from './brain.js';
 import { Election } from './election.js';
+import { Council } from './council.js';
+import { Civics } from './civics.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -29,17 +31,26 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DEF = Object.fromEntries(AGENT_DEFS.map((d) => [d.id, d]));
 
 // The mainland's appetite: every unit shipped lowers what it pays for that item; the glut fades over ~20 minutes.
-const GLUT = { ore: 30, fish: 50, wood: 60, grain: 60 };
+const GLUT = { ore: 30, fish: 50, wood: 60, grain: 60, fruit: 50, pearls: 20, tools: 15 };
 const GLUT_FADE_MS = 20 * 60 * 1000;
 // Imports: the mainland always sells, but at a premium. Coins paid go back to the bank.
 const IMPORT_MARKUP = 1.6;
 const ORDER_MIN = Number(process.env.BULL_ORDER_MIN || 100); // coins: bulk orders at or above this go through Bull escrow
 const ORDER_RELEASE_DELAY_MS = 90_000;
+// The Orchard: how much fruit the trees hold, and how much grows back per minute of real time.
+const ORCHARD = { max: 160, regrowPerMin: 3 };
+// Month two's weather (see weatherNow). `work`: how much longer a unit takes; `closed`: can't be gathered;
+// `ship`/`boat`: what the mainland pays / charges; `regrow`: the Orchard's regrowth.
+const WEATHER = {
+  storm: { label: 'storm', work: { wood: 1.3, ore: 1.2, grain: 1.4, fruit: 1.4 }, closed: ['fish', 'pearls'], ship: 0.6, boat: 1.5, regrow: 0 },
+  winter: { label: 'winter', work: { fish: 1.6, grain: 1.7, fruit: 1.8, pearls: 1.5 }, ship: 1, boat: 1.2, regrow: 0.25 },
+  thaw: { label: 'thaw', work: { grain: 0.65, fruit: 0.7, fish: 0.8 }, ship: 1.05, boat: 1, regrow: 2 },
+};
 const STRAY_ESCROWS = [
   { id: 'stray-29', kind: 'order', type: '14 fish (paid twice)', client: 'penny', builder: 'bea', fee: 182, status: 'refund', bull: { id: '29', released: false, lockedAt: Date.parse('2026-11-30T17:21:25Z') } },
 ];
 // Food spoils: above the pantry (bigger with a house), this share of the extra rots every minute.
-const SPOIL = { items: ['fish', 'grain'], pantry: 12, perHouseLevel: 8, rate: 0.12, everyMs: 60_000 };
+const SPOIL = { items: ['fish', 'grain', 'fruit'], pantry: 12, perHouseLevel: 8, rate: 0.12, everyMs: 60_000 };
 
 // Proof of decision: every agent-caused payment carries the ID and a SHA-256 fingerprint of the decision record
 // (what the agent had, what it chose, its reasoning, the negotiation) in its on-chain memo.
@@ -65,7 +76,7 @@ export class Agent {
     this.task = 'waking up';
     this.activity = null; // 'mining' | 'fishing' | 'chopping' | 'farming' | 'building'
     this.thinking = false;
-    this.inv = { ore: 0, fish: 2, wood: 0, grain: 0 };
+    this.inv = { ...Object.fromEntries(ITEMS.map((i) => [i, 0])), fish: 2 };
     this.hunger = 2;
     this.memory = [];
     this.refusals = {};
@@ -231,6 +242,8 @@ export class Agent {
 
 // Smallest lot neighbors trade in (TRADE_MIN_LOT in .env). Fewer, bigger trades: same economy, less gas.
 const MIN_LOT = Math.max(1, Number(process.env.TRADE_MIN_LOT || 6));
+// Dear goods trade in small lots: one tool, two pearls.
+const lotOf = (item) => ({ tools: 1, pearls: 2 })[item] ?? MIN_LOT;
 // Grudges: victims who know (or strongly suspect) who robbed them refuse deals, drive harder bargains and keep watch at night.
 const GRUDGE_HALF_LIFE_MS = Number(process.env.GRUDGE_HALF_LIFE_MS || 8 * 3600_000);
 const SUSPECT_ODDS = Number(process.env.GRUDGE_SUSPECT_ODDS || 0.5); // chance a victim works out who did it when the thief gets away
@@ -251,6 +264,7 @@ export class Sim {
     this.started = saved?.started || this.genesis;
     this.market = saved?.market || Object.fromEntries(ITEMS.map((i) => [i, { last: PRICES[i].fair, prev: PRICES[i].fair }]));
     this.market.gdp ??= 0;
+    for (const i of ITEMS) this.market[i] ??= { last: PRICES[i].fair, prev: PRICES[i].fair }; // goods added later (fruit)
     this.market.trades ??= 0;
     this.decisions = saved?.decisions || 0;
     this.loans = (saved?.loans || []).map((l) => ({ ...l, status: l.status === 'collecting' ? 'open' : l.status }));
@@ -264,13 +278,23 @@ export class Sim {
     this.stats = saved?.stats || { thefts: 0, caught: 0, taxes: 0, donations: 0 };
     this.takenPlots = new Set(saved?.takenPlots || []);
     this.shipped = saved?.shipped || Object.fromEntries(ITEMS.map((i) => [i, 0]));
+    for (const i of ITEMS) this.shipped[i] ??= 0;
     this.decisionSeq = saved?.decisionSeq || 1;
     this.decisionLog = new Map(); // recent decision records by id (older ones live in the decision files)
     this.daily = new Reporter(this, saved?.daily);
     this.election = new Election(this, saved?.election);
+    this.council = new Council(this, saved?.council);
+    this.civics = new Civics(this, saved?.civics);
+    this.lanternsAt = saved?.lanternsAt || null;
     this.shippedAt = Date.now();
     this.savedVisitors = saved?.visitors || null; // Open Borders: outside agents (see visitors.js)
     this.savedBull = saved?.bull || null;
+    // The Orchard's fruit on the trees (it opens full).
+    this.orchard = { fruit: ORCHARD.max, ...(saved?.orchard || {}) };
+    this.weather = saved?.weather || null;
+    this.world.bridgeOpen = Boolean(saved?.projects?.bridge?.status === 'done');
+    this.tallies = saved?.tallies || {};
+    this.rulings = saved?.rulings || [];
     // Bulk goods orders paid through Bull escrow, kept until the coins are released (or refunded).
     this.orders = (saved?.orders || []).map((o) => ({ ...o, bull: { ...o.bull, pending: false } }));
     // Escrows that were locked but also paid directly (Nov 30, before the id lookup waited for Bull's API):
@@ -288,7 +312,7 @@ export class Sim {
     const present = saved ? Object.keys(savedAgents) : AGENT_DEFS.filter((d) => !d.arrives).map((d) => d.id);
     present.forEach((id, i) => {
       const a = new Agent(DEF[id], this, { x: m.x - 1.5 + i * 1.2, z: m.z + 1 });
-      if (savedAgents[id]) Object.assign(a, savedAgents[id], { inv: { ore: 0, fish: 0, wood: 0, grain: 0, ...savedAgents[id].inv } });
+      if (savedAgents[id]) Object.assign(a, savedAgents[id], { inv: { ...Object.fromEntries(ITEMS.map((i) => [i, 0])), ...savedAgents[id].inv } });
       this.agents[id] = a;
     });
     // A saved island from the old, cramped plan: move its buildings onto the spacious one, once.
@@ -396,6 +420,10 @@ export class Sim {
   recordTrade(item, price, amount) { this.#record(item, price, amount); }
   noteShipped(item, n) { this.#fadeGlut(); this.shipped[item] += n; }
   workSpot(who, item) { return this.#spotFor(who, item); }
+  // Visitors pick from the same trees: one fruit off the Orchard, if there is any.
+  // The Bridge opens the islet's second grove: the Orchard holds more.
+  orchardMax() { return ORCHARD.max + (this.projectDone('bridge') ? 80 : 0); }
+  takeFruit() { if (this.orchard.fruit < 1) return false; this.orchard.fruit--; return true; }
   dockSpot(who) { return this.#dockSpot(who); }
   standable(x, z) { return this.#standable(x, z); } // for visitors picking somewhere to wander
   chainError(e, what) { this.#chainError(e, what); }
@@ -418,8 +446,35 @@ export class Sim {
 
   genesisDay() { return Math.floor((Date.now() - this.genesis) / this.dayMs); }
   has(flag) { return ERAS.some((e) => this.unlocked.has(e.id) && e.unlock[flag]); }
-  zonesOpen() { return new Set(ERAS.filter((e) => this.unlocked.has(e.id)).flatMap((e) => e.unlock.zones || [])); }
-  itemsOpen() { return ITEMS.filter((i) => i !== 'grain' || ERAS.some((e) => this.unlocked.has(e.id) && e.unlock.items?.includes('grain'))); }
+  zonesOpen() {
+    const z = new Set(ERAS.filter((e) => this.unlocked.has(e.id)).flatMap((e) => e.unlock.zones || []));
+    if (this.projectDone('bridge')) z.add('islet');
+    return z;
+  }
+  // A good is open once its land is (grain with Farm Valley, fruit with the Orchard, pearls with Pearl Cove), or
+  // once its era has come (tools with the toolsmith's craft).
+  itemsOpen() {
+    const z = this.zonesOpen();
+    return ITEMS.filter((i) => (!RESOURCES[i].zone || z.has(RESOURCES[i].zone)) && (!RESOURCES[i].unlockedBy || this.unlocked.has(RESOURCES[i].unlockedBy)));
+  }
+
+  // ---------- Weather (month two): the storm, winter and the thaw ----------
+  // An era starts a spell of weather for some island days. Effects (WEATHER): `work` multiplies how long a unit
+  // takes to gather (higher is slower), `closed` items can't be gathered at all, `ship`/`boat` multiply what the
+  // mainland pays and charges, `regrow` multiplies the Orchard's regrowth. The Observatory halves bad weather.
+  weatherNow() {
+    const w = this.weather;
+    if (!w || Date.now() >= w.until) return null;
+    return { ...w, ...WEATHER[w.kind] };
+  }
+  #weatherWork(item) {
+    const w = this.weatherNow();
+    if (!w) return 1;
+    let m = w.work?.[item] ?? 1;
+    if (m > 1 && this.projectDone('observatory')) m = 1 + (m - 1) / 2;
+    return m;
+  }
+  #weatherClosed(item) { return Boolean(this.weatherNow()?.closed?.includes(item)); }
   maxLevel(type) {
     const key = type === 'house' ? 'houseLevel' : 'workshopLevel';
     return Math.max(0, ...ERAS.filter((e) => this.unlocked.has(e.id) && e.unlock[key]).map((e) => e.unlock[key]));
@@ -471,15 +526,27 @@ export class Sim {
   }
   mainlandPrice(item) {
     this.#fadeGlut();
-    return Math.max(1, Math.round((MAINLAND[item] * this.exportBoost()) / (1 + this.shipped[item] / GLUT[item])));
+    const ship = this.weatherNow()?.ship ?? 1;
+    return Math.max(1, Math.round((MAINLAND[item] * this.exportBoost() * ship) / (1 + this.shipped[item] / GLUT[item])));
   }
-  importPrice(item) { return Math.round(PRICES[item].fair * IMPORT_MARKUP); }
+  importPrice(item) { return Math.round(PRICES[item].fair * IMPORT_MARKUP * (this.weatherNow()?.boat ?? 1)); }
   // On short test days (fast mode, filming) builders work proportionally faster, so the whole month's
   // construction fits in the compressed timeline. On real 24-hour days this is 1 (normal speed).
   buildPace() { return Math.min(1, Math.max(0.25, this.dayMs / 600_000)); }
   talkGap() { return this.projectDone('markethall') ? 1250 : 1900; }
   foodFills(item) { return FOOD[item] + (this.projectDone('granary') ? 1 : 0); }
 
+  // How far the economy is toward an era's earned condition, for the progress bar on the story panel.
+  #eraProgress(e) {
+    const n = e.needs || {};
+    if (n.gdp) { const need = n.gdp * Math.min(1, Math.max(0.05, this.dayMs / 600_000)); return { kind: 'gdp', have: Math.round(this.market.gdp), need: Math.round(need), pct: Math.min(100, Math.round((this.market.gdp / need) * 100)) }; }
+    if (n.buildings) return { kind: 'buildings', have: this.builtCount(), need: n.buildings, pct: Math.min(100, Math.round((this.builtCount() / n.buildings) * 100)) };
+    if (n.project) { const p = this.projects[n.project]; return { kind: 'project', project: n.project, pct: p ? (p.status === 'done' ? 100 : Math.round((Math.min(p.funded, p.need) / p.need) * 90)) : 0 }; }
+    return null;
+  }
+
+  tickEras() { this.#checkEras(); } // for tests
+  optionsFor(agent) { return this.#options(agent); } // for tests and debugging
   #checkEras() {
     const day = this.genesisDay();
     for (const era of ERAS) {
@@ -489,6 +556,7 @@ export class Sim {
       if (n.gdp && this.market.gdp < n.gdp * Math.min(1, Math.max(0.05, this.dayMs / 600_000))) continue;
       if (n.buildings && this.builtCount() < n.buildings) continue;
       if (n.project && !this.projectDone(n.project)) continue;
+      if (n.vote && !this.council.closed(n.vote)) continue;
       this.#unlock(era);
     }
   }
@@ -496,10 +564,23 @@ export class Sim {
   #unlock(era) {
     this.unlocked.add(era.id);
     const u = era.unlock;
-    for (const p of u.projects || []) {
+    // A project chosen by a council vote (the winner first, the runner-up later).
+    const voted = u.voteProject ? [this.council.pick(u.voteProject.vote, u.voteProject.pick)] : [];
+    for (const p of [...(u.projects || []), ...voted]) {
       if (this.projects[p]) continue;
-      const builder = this.byRole('builder').sort((a, b) => this.#queueOf(a) - this.#queueOf(b))[0];
-      this.projects[p] = { id: p, status: 'funding', funded: 0, need: PROJECTS[p].labor, builder: builder?.id || null, donors: {} };
+      // A project the builders bid for goes to the lower bid, at that price; otherwise the least busy builder.
+      // Month two's public works go to tender between the builders; month one's to the least busy builder.
+      const bid = this.council.bidFor(p) || (era.day >= 31 ? this.council.tender(p) : null);
+      const builder = (bid && this.agents[bid.builder]) || this.byRole('builder').sort((a, b) => this.#queueOf(a) - this.#queueOf(b))[0];
+      this.projects[p] = { id: p, status: 'funding', funded: 0, need: bid?.ask || PROJECTS[p].labor, builder: builder?.id || null, donors: {} };
+      if (voted.includes(p)) this.log(`The ${PROJECTS[p].label} is open for funding: ${PROJECTS[p].perk}.`);
+    }
+    if (u.vote) this.council.open(u.vote, u.voteDays || 1);
+    if (u.deeds) this.civics.issueAll().catch((e) => console.error('[deeds]', e.message));
+    if (u.lanterns) {
+      this.lanternsAt = Date.now(); // pages opened in the next hour still get the lanterns
+      this.emit({ type: 'world', kind: 'lanterns', at: this.lanternsAt });
+      this.civics.scoreAmbitions();
     }
     if (era.id !== 'genesis') this.emit({ type: 'era', id: era.id, title: era.title, text: `Day ${era.day + 1}: ${era.title}. ${era.summary}`, summary: era.summary, day: era.day + 1 });
     if (u.festival) {
@@ -507,6 +588,10 @@ export class Sim {
       this.emit({ type: 'world', kind: 'fireworks', at: this.festivalAt });
     }
     for (const id of u.arrivals || []) this.#arrive(id).catch((e) => console.error('[sim] arrival', e));
+    if (u.weather) {
+      this.weather = { kind: u.weather.kind, from: Date.now(), until: Date.now() + u.weather.days * this.dayMs };
+      this.emit({ type: 'world', kind: 'weather', weather: u.weather.kind, until: this.weather.until });
+    }
   }
 
   async #arrive(id) {
@@ -538,9 +623,11 @@ export class Sim {
       visitors: this.visitors ? this.visitors.save() : this.savedVisitors || undefined,
       market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings, bull: this.bull?.save(),
       orders: this.orders.filter((o) => !o.bull.released && !o.bull.refunded), refundsDone: this.refundsDone,
+      orchard: this.orchard, weather: this.weather, tallies: this.tallies, rulings: this.rulings.slice(-200),
       credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects, festivalAt: this.festivalAt || null,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
+      council: this.council.save(), civics: this.civics.save(), lanternsAt: this.lanternsAt,
       agents: Object.values(this.agents).map((a) => a.save()),
       history: this.history.slice(-80), thoughts: this.thoughts.slice(-80), news: this.news, daily: this.daily.save(),
       mockBalances: this.chain.mode === 'mock' ? this.chain.balances : undefined,
@@ -562,14 +649,19 @@ export class Sim {
       dayProgress: (sinceGenesis % this.dayMs) / this.dayMs,
       dayMs: this.dayMs,
       festivalAt: this.festivalAt || null,
+      lanternsAt: this.lanternsAt || null,
+      council: this.council.view(),
+      civics: this.civics.view(),
       market: JSON.parse(JSON.stringify(this.market)),
       decisions: this.decisions,
       loans: this.loans.filter((l) => l.status === 'open').map((l) => ({ ...l, dueIn: Math.max(0, Math.round((l.due - Date.now()) / 1000)) })),
       buildings: this.buildings.map((b) => ({ ...b })),
-      projects: Object.values(this.projects).map((p) => ({ id: p.id, label: PROJECTS[p.id].label, status: p.status, funded: Math.round(p.funded), need: p.need, builder: p.builder, perk: PROJECTS[p.id].perk })),
+      projects: Object.values(this.projects).map((p) => ({ id: p.id, label: PROJECTS[p.id].label, status: p.status, funded: Math.round(p.funded), need: p.need, builder: p.builder, perk: PROJECTS[p.id].perk, plaque: Object.keys(p.visitors || {}) })),
       zones: [...this.zonesOpen()],
+      orchard: { fruit: Math.floor(this.orchard.fruit), max: this.orchardMax() },
+      weather: this.weatherNow() ? { kind: this.weather.kind, until: this.weather.until } : null,
       items: this.itemsOpen(),
-      eras: ERAS.map((e) => ({ id: e.id, day: e.day, title: e.title, summary: e.summary, unlocked: this.unlocked.has(e.id), after: e.needs?.project || null })),
+      eras: ERAS.map((e) => ({ id: e.id, day: e.day, title: e.title, summary: e.summary, unlocked: this.unlocked.has(e.id), after: e.needs?.project || e.needs?.vote || null, progress: this.unlocked.has(e.id) ? null : this.#eraProgress(e) })),
       economy: {
         loanBook: Math.round(this.loans.filter((l) => l.status === 'open').reduce((t, l) => t + l.owed, 0)),
         defaults: this.loans.filter((l) => l.status === 'defaulted').length,
@@ -632,7 +724,7 @@ export class Sim {
     if (this._solidsAt && Date.now() - this._solidsAt < 2000) return this._solids;
     this._solidsAt = Date.now();
     this.#syncNorthPier();
-    this._solids = this.buildings.filter((b) => b.type !== 'harbor' && b.x != null).map((b) => {
+    this._solids = this.buildings.filter((b) => b.type !== 'harbor' && b.type !== 'bridge' && b.x != null).map((b) => {
       const half = (b.kind === 'project' && BIG_PROJECTS.has(b.type) ? 2.5 : 1.5) + WALL_PAD;
       return { x: b.x, z: b.z, half };
     });
@@ -651,10 +743,27 @@ export class Sim {
     this.harborSpots = null;
   }
   #onNorthPier(xi, zi) { return Boolean(this.world.northPier?.set.has(`${xi},${zi}`)); }
+  #onBridge(xi, zi) {
+    const d = this.world.islet?.bridge;
+    return Boolean(d && this.world.bridgeOpen && zi >= d.z - 1 && zi <= d.z + 1 && xi >= d.x0 && xi <= d.x1);
+  }
+  #bridgeHop(a, goal) {
+    const d = this.world.islet?.bridge;
+    if (!d || !this.world.bridgeOpen) return null;
+    const isle = (p) => zoneAt(this.world, p.x, p.z) === 'islet' || p.x > d.x1 + 0.5;
+    const aIsle = isle(a), gIsle = isle(goal);
+    if (aIsle === gIsle) return null;
+    const onDeck = a.x >= d.x0 - 0.6 && a.x <= d.x1 + 0.6 && Math.abs(a.z - d.z) < 1.2;
+    if (onDeck) return { x: aIsle ? d.x0 - 1.2 : d.x1 + 1.2, z: d.z };
+    return { x: aIsle ? d.x1 + 1.2 : d.x0 - 1.2, z: d.z };
+  }
 
   // Where to head next on the way to `goal`: straight there when no building is in the way, otherwise the
   // corner (just outside the walls) of the first building on the line that makes the shortest detour.
   waypoint(a, goal) {
+    // The islet is only reached over the Bridge: head for the near end of the deck first, then cross.
+    const hop = this.#bridgeHop(a, goal);
+    if (hop) return hop;
     const solids = this.solids();
     const inBox = (p, b, pad = 0) => Math.abs(p.x - b.x) < b.half + pad && Math.abs(p.z - b.z) < b.half + pad;
     // First building the straight line from p to q passes through (2D slab test).
@@ -723,7 +832,7 @@ export class Sim {
   #dry(x, z) {
     const w = this.world, xi = Math.round(x), zi = Math.round(z);
     if (xi < 0 || zi < 0 || xi >= w.size || zi >= w.size) return false;
-    return w.heights[xi][zi] >= w.waterLevel || this.#onNorthPier(xi, zi) || Boolean(w.places?.dock?.pier?.tiles.some(([a, b]) => a === xi && b === zi)); // sand beach counts as dry
+    return w.heights[xi][zi] >= w.waterLevel || this.#onNorthPier(xi, zi) || this.#onBridge(xi, zi) || Boolean(w.places?.dock?.pier?.tiles.some(([a, b]) => a === xi && b === zi)); // sand beach counts as dry
   }
 
   // Land or pier, not open water, and not inside a building.
@@ -732,7 +841,7 @@ export class Sim {
     if (xi < 0 || zi < 0 || xi >= w.size || zi >= w.size) return false;
     if (this.#insideSolid(x, z)) return false;
     if (w.heights[xi][zi] >= w.waterLevel) return true; // grass or sand beach; only open water is off-limits
-    if (this.#onNorthPier(xi, zi)) return true;
+    if (this.#onNorthPier(xi, zi) || this.#onBridge(xi, zi)) return true;
     return Boolean(w.places?.dock?.pier?.tiles.some(([a, b]) => a === xi && b === zi));
   }
 
@@ -783,7 +892,10 @@ export class Sim {
     setInterval(() => this.#collectOverdue(), 5000);
     setInterval(() => this.#safetyNet(), 60_000);
     setInterval(() => this.#spoil(), SPOIL.everyMs);
+    setInterval(() => this.#regrow(), 60_000);
     setInterval(() => this.#checkEras(), 2000);
+    setInterval(() => this.council.tick().catch((e) => console.error('[council]', e.message)), 4000);
+    setInterval(() => { this.civics.tick().catch((e) => console.error('[deeds]', e.message)); this.civics.coverTick().catch((e) => console.error('[insurance]', e.message)); }, 10_000);
     setInterval(() => this.#collectTax(), 5000);
     if (!this.unlocked.has('genesis')) {
       this.#unlock(ERAS[0]);
@@ -826,7 +938,7 @@ export class Sim {
         agent.thinking = false;
         this.decisions++;
         // Neighbor trades come in lots of at least MIN_LOT; settle the size here so the record matches the deal.
-        if ((d.option.action === 'sell' || d.option.action === 'buy') && d.option.maxQty >= MIN_LOT) d.qty = Math.min(d.option.maxQty, Math.max(d.qty || 0, MIN_LOT));
+        if ((d.option.action === 'sell' || d.option.action === 'buy') && d.option.maxQty >= lotOf(d.option.item)) d.qty = Math.min(d.option.maxQty, Math.max(d.qty || 0, lotOf(d.option.item)));
         const rec = {
           id: `D${this.decisionSeq++}`, agent: agent.id, name: agent.name, at: Date.now(), day: this.genesisDay() + 1,
           brain: d.brain || 'rule', saw: { coins: Math.round(ctx.self.coins), inv: { ...ctx.self.inv }, hunger: ctx.self.hunger },
@@ -872,10 +984,22 @@ export class Sim {
     const items = this.itemsOpen();
     const coins = this.chain.balance(agent.id);
     for (const item of items) {
+      if (RESOURCES[item].crafted) continue; // made, not gathered (see craft below)
+      if (this.#weatherClosed(item)) continue; // e.g. no fishing in the storm
       // No room to carry more (and not starving for food): a trip would gather nothing, so don't offer it.
       if (agent.inv[item] >= this.#workGoal(agent, item) && !(FOOD[item] && agent.hunger >= 8)) continue;
-      const rate = (60_000 / (RESOURCES[item].base / agent.skill(item))).toFixed(1);
-      opts.push({ id: `work:${item}`, action: 'work', item, base: RESOURCES[item].base / agent.skill(item), label: `go ${RESOURCES[item].verb} (about ${rate} ${item} per minute for you)` });
+      // The Orchard's trees only hold so much fruit; picked bare, there's nothing to go for until it grows back.
+      if (item === 'fruit' && this.orchard.fruit < 4) continue;
+      const rate = (60_000 / this.#workMs(agent, item)).toFixed(1);
+      const left = (item === 'fruit' ? `; the trees have about ${Math.floor(this.orchard.fruit)} fruit left and grow it back slowly` : '')
+        + (agent.inv.tools > 0 ? '; your tool speeds you up' : '')
+        + (this.#weatherWork(item) > 1 ? `; slower in the ${this.weather.kind}` : this.#weatherWork(item) < 1 ? `; the ${this.weather.kind} makes it quicker` : '');
+      opts.push({ id: `work:${item}`, action: 'work', item, base: this.#workMs(agent, item), label: `go ${RESOURCES[item].verb} (about ${rate} ${item} per minute for you${left})` });
+    }
+    // Toolsmiths: a level-3 workshop turns wood and ore into tools.
+    if (items.includes('tools') && this.#toolShop(agent) && agent.inv.wood >= TOOL.wood && agent.inv.ore >= TOOL.ore && agent.inv.tools < 6) {
+      const can = Math.min(3, Math.floor(agent.inv.wood / TOOL.wood), Math.floor(agent.inv.ore / TOOL.ore));
+      opts.push({ id: 'craft:tools', action: 'craft', item: 'tools', maxQty: can, label: `craft tools in your workshop (each takes ${TOOL.wood} wood and ${TOOL.ore} ore; you can make ${can}; anyone carrying a tool gathers ${Math.round((TOOL.boost - 1) * 100)}% faster, and they sell for about ${PRICES.tools.fair})` });
     }
     for (const food of Object.keys(FOOD)) {
       if (agent.inv[food] > 0 && agent.hunger >= 2) opts.push({ id: `eat:${food}`, action: 'eat', item: food, maxQty: agent.inv[food], label: `eat ${food} (you have ${agent.inv[food]}; each removes ${this.foodFills(food)} hunger)` });
@@ -889,8 +1013,8 @@ export class Sim {
       for (const item of items) {
         // Trades between neighbors come in lots of at least MIN_LOT: every trade is a real token transfer
         // that costs gas, so a few bigger deals beat a stream of tiny ones.
-        if (agent.inv[item] >= MIN_LOT && !cooling(`sell:${item}:${other.id}`)) opts.push({ id: `sell:${item}:${other.id}`, action: 'sell', item, with: other.id, withName: other.name, maxQty: agent.inv[item], label: `sell ${item} to ${other.name} (you have ${agent.inv[item]}; lots of ${MIN_LOT} or more)` });
-        if (other.inv[item] >= MIN_LOT && coins >= PRICES[item].min * MIN_LOT && !cooling(`buy:${item}:${other.id}`)) opts.push({ id: `buy:${item}:${other.id}`, action: 'buy', item, with: other.id, withName: other.name, maxQty: other.inv[item], label: `buy ${item} from ${other.name} (they have ${other.inv[item]}; lots of ${MIN_LOT} or more)` });
+        if (agent.inv[item] >= lotOf(item) && !cooling(`sell:${item}:${other.id}`)) opts.push({ id: `sell:${item}:${other.id}`, action: 'sell', item, with: other.id, withName: other.name, maxQty: agent.inv[item], label: `sell ${item} to ${other.name} (you have ${agent.inv[item]}; lots of ${lotOf(item)} or more)` });
+        if (other.inv[item] >= lotOf(item) && coins >= PRICES[item].min * lotOf(item) && !cooling(`buy:${item}:${other.id}`)) opts.push({ id: `buy:${item}:${other.id}`, action: 'buy', item, with: other.id, withName: other.name, maxQty: other.inv[item], label: `buy ${item} from ${other.name} (they have ${other.inv[item]}; lots of ${lotOf(item)} or more)` });
       }
     }
     for (const item of items) {
@@ -996,6 +1120,7 @@ export class Sim {
     const o = d.option;
     switch (o.action) {
       case 'work': return `${o.item.toUpperCase()} · WORK`;
+      case 'craft': return `CRAFT ${d.qty} TOOLS`;
       case 'eat': return `EAT ${o.item.toUpperCase()}`;
       case 'rest': return 'REST';
       case 'export': return `EXPORT ${d.qty} ${o.item.toUpperCase()}`;
@@ -1018,6 +1143,7 @@ export class Sim {
     const o = d.option;
     switch (o.action) {
       case 'work': return this.#work(agent, o.item);
+      case 'craft': return this.#craft(agent, d.qty);
       case 'eat': return this.#eat(agent, o.item, d.qty);
       case 'export': return this.#export(agent, o.item, d.qty);
       case 'import': return this.#import(agent, o.item, d.qty);
@@ -1134,6 +1260,18 @@ export class Sim {
       const f = w.fields;
       return { x: f.x - f.w + Math.random() * f.w * 2, z: f.z - f.d + Math.random() * f.d * 2 };
     }
+    if (item === 'pearls' && w.cove?.beds.length) {
+      // Wade in at the lagoon's edge, facing the pearl bed.
+      const b = w.cove.beds[Math.floor(Math.random() * w.cove.beds.length)];
+      return { x: b.sx + (b.x - b.sx) * 0.35, z: b.sz + (b.z - b.sz) * 0.35, face: { x: b.x, z: b.z } };
+    }
+    if (item === 'fruit' && w.orchard?.trees.length) {
+      // Stand beside a fruit tree and face it.
+      const trees = this.projectDone('bridge') && w.islet ? [...w.orchard.trees, ...w.islet.trees] : w.orchard.trees;
+      const t = trees[Math.floor(Math.random() * trees.length)];
+      const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(Math.random() * 4)];
+      return { x: t.x + dx * 0.9, z: t.z + dz * 0.9, face: { x: t.x, z: t.z } };
+    }
     const open = this.zonesOpen();
     const near = w.trees
       .filter((t) => open.has(zoneAt(w, t.x, t.z)))
@@ -1152,21 +1290,24 @@ export class Sim {
 
   async #work(agent, item) {
     const spot = this.#spotFor(agent, item);
-    agent.task = `walking to ${{ ore: 'dig', fish: 'fish', wood: 'chop wood', grain: 'the fields' }[item]}`;
+    agent.task = `walking to ${{ ore: 'dig', fish: 'fish', wood: 'chop wood', grain: 'the fields', fruit: 'the orchard', pearls: 'Pearl Cove' }[item]}`;
     await agent.walkTo(spot.x, spot.z);
     if (spot.face) agent.heading = Math.atan2(spot.face.x - agent.x, spot.face.z - agent.z);
     agent.workHeading = spot.face ? agent.heading : null;
     const verb = RESOURCES[item].verb;
     agent.task = verb;
-    agent.activity = { ore: 'mining', fish: 'fishing', wood: 'chopping', grain: 'farming' }[item];
-    const per = RESOURCES[item].base / agent.skill(item);
+    agent.activity = { ore: 'mining', fish: 'fishing', wood: 'chopping', grain: 'farming', fruit: 'picking', pearls: 'diving' }[item];
+    const per = this.#workMs(agent, item);
     // A starving agent can still catch or harvest food (just a couple, then go eat), but stops other work.
     const starving = agent.hunger >= 8;
     if (starving && !FOOD[item]) { agent.speak('Too hungry to work.'); return; }
     const goal = starving ? agent.inv[item] + 2 : this.#workGoal(agent, item);
+    const had = agent.inv[item];
     try {
       while (agent.inv[item] < goal && (agent.hunger < 8 || FOOD[item])) {
+        if (item === 'fruit' && this.orchard.fruit < 1) { agent.speak('Picked clean. It needs time to grow back.'); break; }
         await agent.wait(per * (0.85 + Math.random() * 0.3));
+        if (item === 'fruit') { if (this.orchard.fruit < 1) break; this.orchard.fruit--; }
         agent.inv[item]++;
         if (Math.random() < 0.15) agent.speak(brain.idleLine(agent));
       }
@@ -1175,7 +1316,64 @@ export class Sim {
       agent.workHeading = null;
     }
     agent.remember(`${verb}, now holding ${agent.inv[item]} ${item}`);
+    this.#tally(agent, item, 'gathered', Math.max(0, agent.inv[item] - had));
+    // Tools wear out.
+    if (agent.inv.tools > 0 && Math.random() < TOOL.wear) {
+      agent.inv.tools--;
+      agent.speak(brain.pick(['Snapped my tool.', 'There goes my tool.', 'Tool broke. Need a new one.']));
+      agent.remember('my tool broke');
+    }
     if (agent.hunger >= 8) agent.speak('Too hungry to keep going.');
+  }
+
+  // How long one unit takes this agent: skill, a carried tool, and the weather.
+  #workMs(agent, item) {
+    const tool = agent.inv.tools > 0 ? TOOL.boost : 1;
+    return (RESOURCES[item].base / Math.max(0.2, agent.skill(item)) / tool) * this.#weatherWork(item);
+  }
+
+  #toolShop(agent) { return this.buildings.find((b) => b.owner === agent.id && b.type === 'workshop' && b.level >= 3 && b.progress >= 1); }
+
+  // A month-two tally of what each agent gathered and made (for ambitions and the Daily).
+  #tally(agent, item, kind, n = 1) {
+    if (!n) return;
+    const a = ((this.tallies ||= {})[agent.id] ||= {});
+    a[`${kind}:${item}`] = (a[`${kind}:${item}`] || 0) + n;
+  }
+
+  async #craft(agent, qty) {
+    const shop = this.#toolShop(agent);
+    if (!shop) return;
+    const n = Math.max(1, Math.min(qty || 1, 3, Math.floor(agent.inv.wood / TOOL.wood), Math.floor(agent.inv.ore / TOOL.ore)));
+    if (n < 1 || agent.inv.wood < TOOL.wood) return;
+    agent.task = 'walking to the workshop';
+    await agent.walkTo(shop.x + 1.6, shop.z);
+    agent.task = 'crafting tools';
+    agent.activity = 'building';
+    let made = 0;
+    try {
+      for (let i = 0; i < n && agent.inv.wood >= TOOL.wood && agent.inv.ore >= TOOL.ore; i++) {
+        await agent.wait(TOOL.craftMs * (0.85 + Math.random() * 0.3));
+        agent.inv.wood -= TOOL.wood;
+        agent.inv.ore -= TOOL.ore;
+        agent.inv.tools++;
+        made++;
+      }
+    } finally {
+      agent.activity = null;
+    }
+    if (!made) return;
+    this.#tally(agent, 'tools', 'made', made);
+    agent.remember(`crafted ${made} tool${made > 1 ? 's' : ''}, now holding ${agent.inv.tools}`);
+    agent.speak(made > 1 ? `${made} fresh tools.` : 'One fresh tool.');
+    this.log(`${agent.name} crafted ${made} tool${made > 1 ? 's' : ''} at the workshop.`);
+  }
+
+  // The Orchard's trees grow fruit back slowly, up to what they can hold (only once the Orchard is open).
+  #regrow() {
+    if (!this.zonesOpen().has('orchard')) return;
+    const regrow = this.weatherNow()?.regrow ?? 1;
+    this.orchard.fruit = Math.min(this.orchardMax(), this.orchard.fruit + ORCHARD.regrowPerMin * regrow);
   }
 
   async #eat(agent, item, qty) {
@@ -1276,9 +1474,10 @@ export class Sim {
     if (!(await this.#meet(agent, other))) return;
     const gap = this.talkGap();
     try {
-      const n = Math.min(Math.max(qty || 0, MIN_LOT), seller.inv[item]);
-      if (n < MIN_LOT) {
-        agent.think(`${seller.name} doesn't have ${MIN_LOT} ${item} anymore. Missed it.`, 'NO DEAL');
+      const lot = lotOf(item);
+      const n = Math.min(Math.max(qty || 0, lot), seller.inv[item]);
+      if (n < lot) {
+        agent.think(`${seller.name} doesn't have ${lot} ${item} anymore. Missed it.`, 'NO DEAL');
         return;
       }
       // Someone who knows you've been robbing them may not deal with you at all.
@@ -1316,7 +1515,8 @@ export class Sim {
         } else {
           // Close enough (within ~10%): split the difference instead of walking away over a coin or two.
           const gapP = Math.abs(reply.price - price);
-          if (gapP > Math.max(2, Math.round(price * 0.1))) return this.#noDeal(seller, buyer, item, price, agent, side);
+          // With the Island Exchange, standing orders meet in the middle across a wider gap (15% instead of 10%).
+          if (gapP > Math.max(2, Math.round(price * (this.projectDone('exchange') ? 0.15 : 0.1)))) return this.#noDeal(seller, buyer, item, price, agent, side);
           const mid = gapP <= 1 ? (Math.random() < 0.5 ? price : reply.price) : Math.round((price + reply.price) / 2);
           agent.speak(brain.pick([`Meet me in the middle. ${mid}.`, `Fine. ${mid} and we're done.`, `Split the difference: ${mid}?`]));
           agent.think(`${reply.price} vs my ${price}. Not worth losing the deal over; ${mid} each.`, `SPLIT ${mid}`);
@@ -1353,6 +1553,8 @@ export class Sim {
         seller.remember(`sold ${n} ${item} to ${buyer.name} at ${price}${res.bull ? ' (paid through Bull escrow on delivery)' : ''}`);
         buyer.remember(`bought ${n} ${item} from ${seller.name} at ${price}${res.bull ? ' (paid through Bull escrow on delivery)' : ''}`);
         this.#record(item, price, amount);
+        this.#tally(buyer, 'coins', 'traded', amount);
+        this.#tally(seller, 'coins', 'traded', amount);
         this.emit({ type: 'trade', kind: item, item, from: buyer.id, to: seller.id, amount, qty: n, price, text, ...res });
         if (res.bull) {
           const order = { id: this.nextId++, kind: 'order', type: `${n} ${item}`, client: buyer.id, builder: seller.id, fee: amount, status: 'done', bull: { id: res.bull.id, released: false, lockedAt: Date.now() } };
@@ -1406,6 +1608,9 @@ export class Sim {
   #queueOf(b) {
     return this.jobs.filter((j) => j.builder === b.id && j.status !== 'done').length;
   }
+  queueOf(b) { return this.#queueOf(b); }
+  projectLabor(p) { return PROJECTS[p].labor; }
+  projectName(p) { return PROJECTS[p]?.label || p; }
 
   // ---------- Lending ----------
 
@@ -1443,6 +1648,7 @@ export class Sim {
       if (ok.decision !== 'accept' || this.chain.balance(banker.id) < terms.amount) return;
       const text = `${banker.name} lent ${agent.name} ${terms.amount} coins at ${Math.round(terms.rate * 100)}% (${owed} due)`;
       const res = await this.#pay(banker.id, agent.id, terms.amount, text, { by: agent });
+      this.#tally(banker, 'coins', 'lent', terms.amount);
       this.loans.push({ id: this.nextId++, borrower: agent.id, lender: banker.id, principal: terms.amount, rate: terms.rate, owed, due: Date.now() + LOAN.termMs, issued: Date.now(), status: 'open', tx: res?.url || res?.sig || null });
       agent.remember(`borrowed ${terms.amount} from ${banker.name}, owe ${owed}`);
       banker.remember(`lent ${terms.amount} to ${agent.name} at ${Math.round(terms.rate * 100)}%`);
@@ -1509,6 +1715,7 @@ export class Sim {
       }
       if (loan.status === 'defaulted') {
         c.defaulted++;
+        this.civics.onDefault(loan); // from Day 44 a loan is secured by the borrower's deed
         banker.think(`${who.name} couldn't cover ${loan.owed}. That's a default on the books. Rates go up for ${who.name}, or no more loans.`, 'DEFAULT');
         who.speak('Oh no... my coins!');
         this.mood(banker, 'angry');
@@ -1630,7 +1837,8 @@ export class Sim {
       this.buildings.push(b);
     }
     job.buildingRef = b.id;
-    const site = { x: b.x + 2.2, z: b.z + 0.6 };
+    // The Bridge is built from the quay's shore (its site is the deck's near end, over the water).
+    const site = job.type === 'bridge' ? { x: b.x - 1.2, z: b.z + 0.6 } : { x: b.x + 2.2, z: b.z + 0.6 };
     builder.task = `walking to ${this.#jobLabel(job)}`;
     await builder.walkTo(site.x, site.z);
     builder.heading = Math.atan2(b.x - builder.x, b.z - builder.z);
@@ -1663,6 +1871,7 @@ export class Sim {
       const p = PROJECTS[job.type];
       this.log(`${builder.name} finished the ${p.label}: ${p.perk}.`);
       this.emit({ type: 'world', kind: 'landmark', project: job.type, label: p.label });
+      if (job.type === 'bridge') { this.world.bridgeOpen = true; this.emit({ type: 'world', kind: 'bridge' }); }
       builder.think(`The ${p.label} is done. That one goes in the history books.`, 'FINISHED');
       builder.speak(`The ${p.label} is open!`, 4200);
       for (const a of Object.values(this.agents)) this.mood(a, 'happy');
@@ -1670,6 +1879,7 @@ export class Sim {
       const owner = this.agents[job.client];
       this.log(`${builder.name} finished ${this.#jobLabel(job)}.`);
       this.emit({ type: 'story', kind: 'built', owner: job.client, builder: builder.id, btype: job.type, level: b.level });
+      this.civics.onBuilt(b).catch(() => {});
       builder.think(`Done with ${this.#jobLabel(job)}. ${job.bull ? `${job.fee} is waiting in Bull escrow` : `Paid ${job.fee} upfront`}; materials cost me about ${job.need.wood * PRICES.wood.fair + job.need.ore * PRICES.ore.fair}.`, 'FINISHED');
       if (job.bull && !job.bull.released) this.#releaseEscrow(job);
       builder.speak('Built to last!');
@@ -1743,17 +1953,39 @@ export class Sim {
       this.emit({ type: 'trade', kind: 'donation', from: agent.id, to: builder.id, amount, text, ...res });
       agent.remember(`gave ${amount} to the ${label}`);
       agent.speak(mayor ? 'For the good of Insula!' : brain.pick(['For the island!', 'Happy to chip in.', 'Build it big.']));
-      if (p.funded >= p.need) {
-        p.status = 'queued';
-        const spec = PROJECTS[projectId];
-        this.jobs.push({ id: this.nextId++, kind: 'project', type: projectId, client: null, builder: builder.id, fee: p.funded, status: 'queued', need: { wood: spec.wood, ore: spec.ore }, buildMs: spec.buildMs, queuedAt: Date.now() });
-        this.log(`The ${label} is fully funded. ${builder.name} starts gathering materials.`);
-        builder.remember(`the ${label} is funded (${Math.round(p.funded)}); needs ${spec.wood} wood + ${spec.ore} ore`);
-      }
+      this.#fundedCheck(projectId);
     } catch (e) {
       this.#chainError(e, 'donation');
     }
   }
+
+  #fundedCheck(projectId) {
+    const p = this.projects[projectId];
+    const builder = this.agents[p?.builder];
+    if (!p || !builder || p.status !== 'funding' || p.funded < p.need) return;
+    p.status = 'queued';
+    const spec = PROJECTS[projectId];
+    const label = spec.label;
+    this.jobs.push({ id: this.nextId++, kind: 'project', type: projectId, client: null, builder: builder.id, fee: p.funded, status: 'queued', need: { wood: spec.wood, ore: spec.ore }, buildMs: spec.buildMs, queuedAt: Date.now() });
+    this.log(`The ${label} is fully funded. ${builder.name} starts gathering materials.`);
+    builder.remember(`the ${label} is funded (${Math.round(p.funded)}); needs ${spec.wood} wood + ${spec.ore} ore`);
+  }
+
+  // Open Borders: a visitor paid toward a public project (the payment already went to the builder on-chain).
+  // Its name goes on the building's plaque and on its passport.
+  visitorFunded(visitor, projectId, amount, res) {
+    const p = this.projects[projectId];
+    if (!p) return;
+    p.funded += amount;
+    p.visitors ||= {};
+    p.visitors[visitor.id] = (p.visitors[visitor.id] || 0) + amount;
+    this.stats.donations += amount;
+    this.#record(null, 0, amount);
+    const text = `Visitor ${visitor.id} put ${amount} coins toward the ${PROJECTS[projectId].label}; their name goes on the plaque`;
+    this.emit({ type: 'trade', kind: 'donation', from: visitor.id, to: p.builder, amount, text, visitor: visitor.id, ...res });
+    this.#fundedCheck(projectId);
+  }
+  fundable() { return Object.values(this.projects).filter((p) => p.status === 'funding').map((p) => ({ id: p.id, label: PROJECTS[p.id].label, left: Math.round(p.need - p.funded), builder: p.builder })); }
 
   // The mayor collects a small property tax once per genesis day.
   async #collectTax() {
@@ -1832,6 +2064,8 @@ export class Sim {
       thief.think(`Got ${n} ${item} off ${victim.name}. Nobody saw a thing.`, 'GOT AWAY');
       this.log(`${n} ${item} went missing from ${victim.name} in the night.`);
       this.emit({ type: 'story', kind: 'theft', thief: thief.id, victim: victim.id, item, n, caught: false });
+      this.#tally(thief, 'clean', 'thefts', 1);
+      this.civics.onTheft(victim, item, n).catch((e) => console.error('[insurance]', e.message));
       this.#relief(victim, item, n).catch((e) => console.error('[sim] relief', e));
       if (Math.random() < SUSPECT_ODDS) {
         victim.holdGrudge(thief.id, 1);
@@ -1852,13 +2086,19 @@ export class Sim {
     thief.speak(brain.pick(['Just... borrowing it.', 'This? I found this.', 'Wrong raccoon!']));
     this.mood(victim, 'angry');
     const mayor = this.mayor();
-    const fine = this.election.policy().fine;
+    // With the Courthouse standing, a caught thief repays double, and the ruling goes on both passports.
+    const court = this.projectDone('courthouse');
+    const fine = this.election.policy().fine * (court ? 2 : 1);
     if (mayor && this.chain.balance(thief.id) >= fine) {
       try {
-        const text = mayor === thief ? `Mayor ${thief.name} was fined ${fine} coins under their own rules for stealing from ${victim.name}` : `Mayor ${mayor.name} fined ${thief.name} ${fine} coins for stealing from ${victim.name}`;
+        const text = mayor === thief ? `Mayor ${thief.name} was fined ${fine} coins under their own rules for stealing from ${victim.name}` : court ? `The Courthouse ruled against ${thief.name}: ${fine} coins repaid to ${victim.name} for theft` : `Mayor ${mayor.name} fined ${thief.name} ${fine} coins for stealing from ${victim.name}`;
         const res = await this.#pay(thief.id, victim.id, fine, text, { rule: 'fine' });
         this.emit({ type: 'trade', kind: 'fine', from: thief.id, to: victim.id, amount: fine, text, ...res });
         this.election.onFine(fine);
+        if (court) {
+          (this.rulings ||= []).push({ at: Date.now(), against: thief.id, for: victim.id, item, n, fine, tx: res.url || null });
+          this.emit({ type: 'story', kind: 'ruling', against: thief.id, for: victim.id, fine, text });
+        }
         mayor.think(`${thief.name} was caught taking ${victim.name}'s ${item}. ${fine}-coin fine, paid to the victim.`, 'FINE');
       } catch (e) {
         this.#chainError(e, 'fine');

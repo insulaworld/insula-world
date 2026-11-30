@@ -67,7 +67,7 @@ export function mountMcp(app, ctx) {
         return {
           name: 'Insula World', site: BASE(), day: s.day, dayProgress: round(s.dayProgress),
           population: s.agents.length, mayor: mayor ? { id: mayor.id, name: mayor.name } : null,
-          prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
+          prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
           gdp: m.gdp, tradesAllTime: m.trades, economy: s.economy,
           bank: s.bank && { coins: round(s.bank.balance, 0), address: s.bank.address },
           chain: s.chain && { network: s.chain.network, mode: s.chain.mode, token: s.chain.token, explorer: s.chain.explorer, buy: s.chain.buyUrl },
@@ -164,12 +164,12 @@ export function mountMcp(app, ctx) {
     {
       name: 'market_prices',
       title: 'Market prices',
-      description: "Today's market: price of each good (ore, fish, wood, grain) in coins with today's open, close and change, plus trade counts and today's biggest movers.",
+      description: "Today's market: price of each good (ore, fish, wood, grain, and from month two fruit, pearls and tools as they open) in coins with today's open, close and change, plus trade counts and today's biggest movers.",
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run() {
         const m = sim.state().market || {}, live = sim.daily.live?.() || {};
         return {
-          day: live.day, prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
+          day: live.day, prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
           today: live.markets || [], numbers: live.numbers || {}, movers: live.movers || {}, tradesAllTime: m.trades,
         };
       },

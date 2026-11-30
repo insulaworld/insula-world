@@ -26,12 +26,12 @@ export const MAINLAND_EVENTS = [
   {
     id: 'trader-ship', title: 'Trader ship',
     text: 'A trader ship docked with cheap cargo. Everything off the boat is half price today.',
-    importMul: { ore: 0.5, fish: 0.5, wood: 0.5, grain: 0.5 },
+    importMul: { ore: 0.5, fish: 0.5, wood: 0.5, grain: 0.5, fruit: 0.5 },
   },
   {
     id: 'slump', title: 'Mainland slump',
     text: 'The mainland market is in a slump. Everything ships for 25% less today.',
-    exportMul: { ore: 0.75, fish: 0.75, wood: 0.75, grain: 0.75 },
+    exportMul: { ore: 0.75, fish: 0.75, wood: 0.75, grain: 0.75, fruit: 0.75 },
   },
   {
     id: 'harvest', title: 'Bad harvest',

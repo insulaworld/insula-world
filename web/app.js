@@ -577,6 +577,7 @@ function buildWorld(w) {
     if (p.zone) zoneTags.push(rec);
   }
   buildFields(w);
+  buildOrchard(w);
 }
 
 // Farm Valley's fields: tilled rows of wheat that appear when the valley opens.
@@ -602,6 +603,57 @@ function buildFields(w) {
   fieldsGroup.add(soilMesh, wheatMesh);
   fieldsGroup.visible = false;
   scene.add(fieldsGroup);
+}
+
+// The Orchard (month two): fruit trees on the east hills. The trees are always there; the fruit on them shows
+// how much the island has left to pick (it grows back slowly), and only once the Orchard is open.
+let orchardGroup = null, orchardFruit = null, orchardShown = -1;
+const orchardSpots = [];
+let orchardSpotsMain = 0;
+function buildOrchard(w) {
+  const o0 = w.orchard;
+  if (!o0?.trees?.length) return;
+  // The islet's grove (reached by the Bridge) is drawn with the Orchard; its fruit shows once the Bridge stands.
+  const o = { trees: [...o0.trees, ...(w.islet?.trees || [])] };
+  orchardGroup = new THREE.Group();
+  const m = new THREE.Matrix4();
+  const trunk = new THREE.InstancedMesh(new RoundedBoxGeometry(0.5, 1.6, 0.5, 1, 0.08), new THREE.MeshStandardMaterial({ color: 0x7a4f2a, roughness: 0.9 }), o.trees.length);
+  const crown = new THREE.InstancedMesh(new RoundedBoxGeometry(2.0, 1.5, 2.0, 2, 0.4), new THREE.MeshStandardMaterial({ color: 0x7cc24a, roughness: 0.8 }), o.trees.length);
+  o.trees.forEach((t, i) => {
+    const y = w.heights[t.x][t.z] + 1;
+    trunk.setMatrixAt(i, m.makeTranslation(t.x, y + 0.3, t.z));
+    crown.setMatrixAt(i, m.makeTranslation(t.x, y + 1.9, t.z));
+    // Six fruit spots around each crown.
+    if (i === o0.trees.length) orchardSpotsMain = orchardSpots.length;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + (t.x + t.z) * 0.7;
+      orchardSpots.push({ x: t.x + Math.cos(a) * 1.05, y: y + 1.55 + (k % 2) * 0.6, z: t.z + Math.sin(a) * 1.05, color: t.kind === 'orange' ? 0xf29a2e : 0xe0483a });
+    }
+  });
+  orchardFruit = new THREE.InstancedMesh(new RoundedBoxGeometry(0.42, 0.42, 0.42, 1, 0.14), new THREE.MeshStandardMaterial({ roughness: 0.45 }), orchardSpots.length);
+  orchardSpots.forEach((s, i) => { orchardFruit.setMatrixAt(i, m.makeTranslation(s.x, s.y, s.z)); orchardFruit.setColorAt(i, new THREE.Color(s.color)); });
+  if (!orchardSpotsMain) orchardSpotsMain = orchardSpots.length;
+  orchardFruit.count = 0;
+  trunk.castShadow = crown.castShadow = crown.receiveShadow = true;
+  orchardGroup.add(trunk, crown, orchardFruit);
+  scene.add(orchardGroup);
+}
+function syncOrchard(state) {
+  if (!orchardFruit) return;
+  const open = (state.zones || []).includes('orchard');
+  const share = open && state.orchard ? state.orchard.fruit / Math.max(1, state.orchard.max) : 0;
+  const bridge = (state.projects || []).some((p) => p.id === 'bridge' && p.status === 'done');
+  const avail = bridge ? orchardSpots.length : orchardSpotsMain;
+  const n = Math.round(share * avail);
+  if (n === orchardShown) return;
+  orchardShown = n;
+  // Spread the fruit that's left across all the trees rather than emptying them one by one.
+  const m = new THREE.Matrix4();
+  const order = orchardSpots.map((s, i) => i).filter((i) => i < avail).sort((a, b) => (a % 6) - (b % 6) || a - b);
+  order.slice(0, n).forEach((idx, j) => { const s = orchardSpots[idx]; orchardFruit.setMatrixAt(j, m.makeTranslation(s.x, s.y, s.z)); orchardFruit.setColorAt(j, new THREE.Color(s.color)); });
+  orchardFruit.count = n;
+  orchardFruit.instanceMatrix.needsUpdate = true;
+  if (orchardFruit.instanceColor) orchardFruit.instanceColor.needsUpdate = true;
 }
 
 // Zone signs show when a locked area opens; fields appear with Farm Valley.
@@ -703,8 +755,16 @@ function addTools(g, body, hand) {
   const hoeHead = part(0.3, 0.08, 0.22, 0x9aa3ab, 0, 0.84, 0.1, { metalness: 0.7, roughness: 0.4 });
   hoe.add(hoeHead);
 
-  for (const t of [pick, axe, rod, hammer, hoe]) { t.visible = false; body.add(t); }
-  g.userData.tools = { mining: { g: pick, tip: pickHead }, chopping: { g: axe, tip: axeHead }, fishing: { g: rod, tip: bobber, line }, building: { g: hammer, tip: hammerHead }, farming: { g: hoe, tip: hoeHead } };
+  // A basket for the Orchard: held out and lifted toward the branches.
+  const basket = new THREE.Group();
+  basket.position.set(hand.x, hand.y, hand.z);
+  basket.add(part(0.36, 0.22, 0.3, 0xb5803f, 0, 0.1, 0.22));
+  basket.add(part(0.05, 0.3, 0.05, 0x8a5a2b, 0, 0.3, 0.22));
+  const basketTop = part(0.14, 0.14, 0.14, 0xe0483a, 0.06, 0.26, 0.22);
+  basket.add(basketTop);
+
+  for (const t of [pick, axe, rod, hammer, hoe, basket]) { t.visible = false; body.add(t); }
+  g.userData.tools = { mining: { g: pick, tip: pickHead }, chopping: { g: axe, tip: axeHead }, fishing: { g: rod, tip: bobber, line }, building: { g: hammer, tip: hammerHead }, farming: { g: hoe, tip: hoeHead }, picking: { g: basket, tip: basketTop } };
 }
 
 // Everyone who arrives after genesis: one shared builder, a different look per species.
@@ -1101,7 +1161,7 @@ function flyCoins(from, to, amount, onLand) {
 // Stolen goods: small item-coloured blocks that slip from the victim to the thief.
 const goodGeo = new THREE.BoxGeometry(0.4, 0.4, 0.4);
 const goodMats = {};
-const ITEM_HEX = { fish: 0x3987e5, wood: 0xd95926, ore: 0x8f969e, grain: 0xe0b23a };
+const ITEM_HEX = { fish: 0x3987e5, wood: 0xd95926, ore: 0x8f969e, grain: 0xe0b23a, fruit: 0xe0483a, pearls: 0xf2efe6, tools: 0x9aa3ab };
 function flyGoods(from, to, color, n) {
   const mat = (goodMats[color] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
   for (let i = 0; i < n; i++) {
@@ -1173,7 +1233,7 @@ function renderCard(rec) {
     <div class="row"><div class="who"><span class="pt" style="background:${a.color}"><img src="/agents/${a.id}.png" alt="" loading="lazy" onerror="this.remove()"></span><div><div class="name">${a.name}</div><div class="role">${a.species} · ${a.job}</div></div></div></div>
     <div class="bal">${fmt(a.balance)}<small>coins</small></div>
     <div class="task">${a.task}</div>
-    <div class="chips"><span>${a.inv.ore} ore</span><span>${a.inv.fish} fish</span><span>${a.inv.wood} wood</span>${latest?.items?.includes('grain') ? `<span>${a.inv.grain || 0} grain</span>` : ''}</div>
+    <div class="chips"><span>${a.inv.ore} ore</span><span>${a.inv.fish} fish</span><span>${a.inv.wood} wood</span>${latest?.items?.includes('grain') ? `<span>${a.inv.grain || 0} grain</span>` : ''}${latest?.items?.includes('fruit') ? `<span>${a.inv.fruit || 0} fruit</span>` : ''}${a.inv.pearls ? `<span>${a.inv.pearls} pearls</span>` : ''}${a.inv.tools ? `<span>${a.inv.tools} tool${a.inv.tools > 1 ? 's' : ''}</span>` : ''}</div>
     ${rec.extras || ''}
     <div class="meter">Hunger <div class="bar"><div style="width:${a.hunger * 10}%;background:${hc}"></div></div> ${a.hunger}/10</div>
     <div class="row">${a.accountUrl ? `<a href="${a.accountUrl}" target="_blank" rel="noopener">${addr}</a>` : `<a>${addr}</a>`}<button type="button" class="prof-btn mono" data-profile="${a.id}">Profile</button></div>`;
@@ -1186,11 +1246,13 @@ function renderCard(rec) {
 function applyState(state) {
   latest = state;
   if (!fwSeen && state.festivalAt && Date.now() - state.festivalAt < 3_600_000) { fwSeen = true; setTimeout(() => showWhenReady(), 3000); }
+  if (!lanternSeen && state.lanternsAt && Date.now() - state.lanternsAt < 3_600_000) { lanternSeen = true; setTimeout(() => lanternNight(), 3000); }
   dispatchEvent(new CustomEvent('insula:state', { detail: state }));
   latestAt = performance.now();
   syncBuildings(state.buildings || []);
   syncCams(state.agents);
   syncZones(state);
+  syncOrchard(state);
   renderRoadmap(state);
   applyAgents(state);
   applyVisitors(state);
@@ -1231,6 +1293,7 @@ function applyAgents(state) {
     const tipOf = (k) => { const v = new THREE.Vector3(); tools[k].tip.getWorldPosition(v); return v; };
     if (a.inv.ore > rec.lastInv.ore && a.activity === 'mining') burst(tipOf('mining'), 0xffb347, 14, 4, -10, 0.6);
     if (a.inv.wood > rec.lastInv.wood && a.activity === 'chopping') burst(tipOf('chopping'), 0xa8743d, 16, 3.5, -10, 0.7, 1.3);
+    if ((a.inv.fruit || 0) > (rec.lastInv.fruit || 0) && a.activity === 'picking') burst(tipOf('picking'), 0xe0483a, 8, 2.5, -9, 0.5);
     if (a.inv.fish > rec.lastInv.fish && a.activity === 'fishing') {
       const tip = tipOf('fishing');
       burst(tip, 0xbfefff, 16, 3, -9, 0.7);
@@ -1696,6 +1759,9 @@ function onEvent(e) {
   if (e.type === 'world') {
     if (e.kind === 'landmark') banner('🏛', `The ${e.label} is open`, 'Funded and built by the agents themselves.');
     if (e.kind === 'fireworks') { fwSeen = true; fireworks(); banner('🎆', 'Day 30', 'One month since genesis. Look what they built.'); }
+    if (e.kind === 'lanterns') { lanternSeen = true; lanternNight(); banner('🏮', 'Lantern night', 'Two months since genesis. Every ambition gets scored.'); }
+    if (e.kind === 'weather') banner(e.weather === 'storm' ? '⛈' : e.weather === 'winter' ? '❄' : '🌱', e.weather === 'storm' ? 'A storm closes the sea' : e.weather === 'winter' ? 'Winter on Insula' : 'The thaw', e.weather === 'storm' ? 'No fishing or diving today; boats charge more.' : e.weather === 'winter' ? 'Everything grows and gathers slower for a week.' : 'Bumper harvests for a week.');
+    if (e.kind === 'bridge') banner('🌉', 'The Bridge is open', 'The islet and its grove are open to everyone.');
     return;
   }
   if (e.type === 'mood') {
@@ -1745,7 +1811,7 @@ function handle(msg) {
 }
 
 // A tick carries only the moving parts of each agent, 5 times a second. Merge it into the last full state.
-const TICK_FIELDS = ['id', 'x', 'z', 'y', 'heading', 'moving', 'thinking', 'task', 'activity', 'say', 'hunger', 'ore', 'fish', 'wood', 'grain', 'balance'];
+const TICK_FIELDS = ['id', 'x', 'z', 'y', 'heading', 'moving', 'thinking', 'task', 'activity', 'say', 'hunger', 'ore', 'fish', 'wood', 'grain', 'balance', 'fruit'];
 function applyTick(msg) {
   if (!latest) return;
   const byId = new Map(latest.agents.map((a) => [a.id, a]));
@@ -1754,8 +1820,8 @@ function applyTick(msg) {
     const a = byId.get(row[0]);
     if (!a) continue; // a new arrival: it appears with the next full state
     const prev = { x: a.x, z: a.z };
-    const [, x, z, y, heading, moving, thinking, task, activity, say, hunger, ore, fish, wood, grain, balance] = row;
-    Object.assign(a, { x, z, y, heading, moving: !!moving, thinking: !!thinking, task, activity, say, hunger, balance, inv: { ore, fish, wood, grain } });
+    const [, x, z, y, heading, moving, thinking, task, activity, say, hunger, ore, fish, wood, grain, balance, fruit = 0] = row;
+    Object.assign(a, { x, z, y, heading, moving: !!moving, thinking: !!thinking, task, activity, say, hunger, balance, inv: { ...a.inv, ore, fish, wood, grain, fruit } });
     const rec = agents.get(a.id);
     if (rec) {
       // Remember how fast it's walking, so the viewer can glide it forward between ticks.
@@ -2162,7 +2228,7 @@ window.insulaWalk = enterWalk;
 // ---------- Buildings: houses and workshops the builder puts up ----------
 const builtMeshes = new Map(); // id -> render record
 const bGeo = new RoundedBoxGeometry(1, 1, 1, 1, 0.06);
-const PROJECT_LABEL = { townhall: 'Town Hall', granary: 'Granary', lighthouse: 'Lighthouse', markethall: 'Market Hall', harbor: 'North Harbor', monument: 'Founders Monument' };
+const PROJECT_LABEL = { townhall: 'Town Hall', granary: 'Granary', lighthouse: 'Lighthouse', markethall: 'Market Hall', harbor: 'North Harbor', monument: 'Founders Monument', customs: 'Customs House', courthouse: 'Courthouse', exchange: 'Island Exchange', bridge: 'The Bridge', observatory: 'Observatory' };
 
 // Blueprint for a building at a given level: [dx, dy, dz, color | 'glow'] relative to the site's ground.
 function blueprint(b, level) {
@@ -2218,6 +2284,49 @@ function blueprint(b, level) {
       for (let z = 2; z <= 5; z++) out.push([2, 6, -z, 0xf2c230]);
       out.push([2, 5, -5, 0x2a2a2a], [-1, 0, -2, 0x7a4a26], [-1, 1, -2, 0x7a4a26], [0, 0, -3, 0x8a5a33], [-2, 0, 0, 'glow']);
       break;
+    // ---------- Month two ----------
+    case 'customs':
+      // A harbor office: stone ground floor, white upper floor, blue roof and a flag.
+      for (let y = 0; y < 2; y++) ring(1, y, (x, z) => (y === 0 && z === 1 && x === 0 ? 0x4a3324 : y === 1 && z === 1 && x !== 0 ? 'glow' : (x + z + y) % 2 ? 0x8e939a : 0x767b83));
+      for (let y = 2; y < 4; y++) ring(1, y, (x, z) => (y === 3 && z !== 0 && x === 0 ? 'glow' : (x + y) % 2 ? 0xf3efe6 : 0xe9e4da));
+      box(-1, 1, 4, 4, -1, 1, 0x2c5f9e);
+      out.push([0, 5, 0, 0x2c5f9e], [1, 5, -1, 0x8f989f], [1, 6, -1, 0x8f989f], [1, 7, -1, 0x8f989f], [1, 7, 0, 0xf3efe6]);
+      break;
+    case 'courthouse':
+      // Columns under a stone pediment, steps in front, a lit doorway.
+      box(-1, 1, 0, 0, -1, 1, 0xd9d3c7);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) for (let y = 1; y <= 3; y++) out.push([x, y, z, 0xf3efe6]);
+      out.push([0, 1, -1, 0xc9c3b6], [0, 2, -1, 0xc9c3b6], [0, 3, -1, 0xc9c3b6], [0, 1, 0, 'glow'], [0, 2, 0, 0xe9e4da]);
+      box(-1, 1, 4, 4, -1, 1, 0xa9a59c);
+      box(-1, 1, 5, 5, 0, 0, 0xa9a59c);
+      out.push([0, 6, 0, 0xa9a59c], [0, 1, 2, 0xd9d3c7]);
+      break;
+    case 'exchange':
+      // A trading hall: timber frame, a lit price board and a green copper roof.
+      for (let y = 0; y < 3; y++) ring(1, y, (x, z) => (y === 0 && z === 1 && x === 0 ? 0x4a3324 : y === 1 && z === 1 ? 'glow' : (x + y + z) % 2 ? 0x9c6b3f : 0x8a5a33));
+      box(-1, 1, 3, 3, -1, 1, 0x3f9a7a);
+      box(-1, 1, 4, 4, 0, 0, 0x3f9a7a);
+      out.push([0, 5, 0, 0xe8c45a]);
+      break;
+    case 'observatory':
+      // A round white tower with a dark dome and a lit viewing slit.
+      for (let y = 0; y < 5; y++) ring(1, y, (x, z) => (y === 4 && z === -1 && x === 0 ? 'glow' : Math.abs(x) === 1 && Math.abs(z) === 1 ? (y < 2 ? 0x8e939a : 0xe9e4da) : (y + x) % 2 ? 0xf3efe6 : 0xe9e4da));
+      box(-1, 1, 5, 5, -1, 1, 0x2c3e66);
+      out.push([0, 6, 0, 0x2c3e66], [0, 6, -1, 0x8f989f], [0, 7, -1, 0x8f989f], [0, 5, 2, 'glow']);
+      break;
+    case 'bridge': {
+      // A timber deck straight out over the water to the islet, with rails and stone piers.
+      const d = world.islet?.bridge;
+      if (!d) break;
+      for (let X = d.x0; X <= d.x1; X++) {
+        const dx = X - b.x;
+        for (const dz of [-1, 0, 1]) out.push([dx, -1, d.z - b.z + dz, (X + dz) % 2 ? 0xb98349 : 0x93623a]);
+        for (const dz of [-1, 1]) out.push([dx, 0, d.z - b.z + dz, X % 3 === 0 ? 0x6b4423 : 0x8a5a33]);
+        if (X % 3 === 0) for (let y = -2; y >= -3; y--) out.push([dx, y, d.z - b.z, 0x8e939a]);
+      }
+      for (const X of [d.x0, d.x1]) for (const dz of [-1, 1]) out.push([X - b.x, 1, d.z - b.z + dz, 0x6b4423], [X - b.x, 2, d.z - b.z + dz, 'glow']);
+      break;
+    }
     case 'monument': {
       box(-1, 1, 0, 1, -1, 1, 0xa9a59c);
       box(-1, 1, 2, 2, -1, 1, 0xd9d3c7);
@@ -2240,7 +2349,7 @@ function makeBuildingMesh(b, level) {
   // Foundation down to the ground, so buildings on uneven plots never float
   const found = [];
   const r = b.kind === 'project' && ['townhall', 'markethall'].includes(b.type) ? 2 : 1;
-  if (b.type !== 'harbor')
+  if (b.type !== 'harbor' && b.type !== 'bridge')
     for (let dx = -r; dx <= r; dx++)
       for (let dz = -r; dz <= r; dz++) {
         const h = world.heights[b.x + dx]?.[b.z + dz] ?? b.y;
@@ -2343,12 +2452,17 @@ function renderRoadmap(state) {
   const now = state.day - 1 + (state.dayProgress || 0);
   const next = state.eras.find((e) => !e.unlocked);
   $('#rm-day').textContent = `Day ${state.day}`;
-  const nextHtml = next
-    ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s built' : 'waiting on the economy'}</b>${next.title}: ${next.summary}`
-    : '<b>The city stands</b>The founding story is told. The economy keeps running on its own.';
+  // An earned unlock shows how far the economy has got (GDP, buildings, a project's funding).
+  const pr = next?.progress;
+  const bar = pr && pr.pct < 100 ? `<div class="rm-progress"><div class="row"><span>${pr.kind === 'gdp' ? `GDP ${fmt(pr.have)} of ${fmt(pr.need)}` : pr.kind === 'buildings' ? `${pr.have} of ${pr.need} buildings` : 'Waiting on a project'}</span><span>${pr.pct}%</span></div><div class="bar"><div style="width:${pr.pct}%"></div></div></div>` : '';
+  const vote = (state.council || []).find((v) => v.open);
+  const voteHtml = vote ? `<div class="rm-vote"><b>The council is voting</b>${vote.options.map((o) => `${PROJECT_LABEL[o] || o} ${vote.ballots.filter((b) => b.for === o).length}`).join(' · ')}</div>` : '';
+  const nextHtml = (next
+    ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s ready' : 'waiting on the economy'}</b>${next.title}: ${next.summary}${bar}`
+    : '<b>The city stands</b>Two months told. The economy keeps running on its own.') + voteHtml;
   const list = state.eras.filter((e) => e.id !== 'genesis').map((e) =>
     `<li class="${e.unlocked ? 'done' : e === next ? 'next' : ''}"><span class="d">D${e.day + 1}${e.after ? '+' : ''}</span><span>${e.title}</span></li>`).join('') +
-    '<li class="more"><span class="d">D32+</span><span>To be continued…</span></li>';
+    '<li class="more"><span class="d">D61+</span><span>To be continued…</span></li>';
   const projects = (state.projects || []).map((p) => {
     const pct = p.status === 'done' ? 100 : Math.min(100, Math.round((p.funded / p.need) * 100));
     const status = p.status === 'done' ? 'built' : p.status === 'funding' ? `${fmt(p.funded)} / ${fmt(p.need)}` : 'funded · building';
@@ -2447,6 +2561,48 @@ function fireworks(durationMs = 90_000) {
   }
   setTimeout(() => { for (let i = 0; i < 7; i++) setTimeout(() => rocket(centers[i % 2], 20, true), i * 90); sound.cheer(); }, durationMs);
 }
+// Lantern night (Day 60): paper lanterns lifted off the water around the Civic Quay and the islet, drifting up
+// and away over two minutes. Reuses the fireworks' night-sky override.
+const LANTERN_N = 220;
+let lanternMesh = null, lanternSeeds = null, lanternShow = null, lanternSeen = false;
+function lanternNight(durationMs = 120_000) {
+  if (!world) return;
+  if (!lanternMesh) {
+    lanternMesh = new THREE.InstancedMesh(new RoundedBoxGeometry(0.5, 0.62, 0.5, 1, 0.1), new THREE.MeshStandardMaterial({ color: 0xffb35c, emissive: 0xff8a2a, emissiveIntensity: 1.6, roughness: 0.6 }), LANTERN_N);
+    lanternMesh.frustumCulled = false;
+    scene.add(lanternMesh);
+  }
+  const q = world.places.quay || world.places.market, isle = world.islet || q;
+  lanternSeeds = Array.from({ length: LANTERN_N }, (_, i) => {
+    const c = i % 3 === 0 ? isle : q;
+    return { x: c.x + (Math.random() - 0.5) * 22, z: c.z + (Math.random() - 0.5) * 16, at: Math.random() * durationMs * 0.75, rise: 0.9 + Math.random() * 0.8, sway: Math.random() * 6.28, drift: (Math.random() - 0.3) * 0.6 };
+  });
+  const start = performance.now();
+  lanternShow = { start, end: start + durationMs };
+  fwShow = { start, end: start + durationMs }; // night sky while they rise
+  sound.cheer();
+}
+function stepLanterns(t) {
+  if (!lanternShow || !lanternMesh) return;
+  const now = performance.now(), since = now - lanternShow.start;
+  if (now > lanternShow.end + 30_000) { lanternMesh.count = 0; lanternShow = null; return; }
+  const m = new THREE.Matrix4();
+  let n = 0;
+  for (const s of lanternSeeds) {
+    const age = (since - s.at) / 1000;
+    if (age < 0) continue;
+    const y = world.waterLevel + 1.2 + age * s.rise;
+    if (y > 60) continue;
+    m.makeTranslation(s.x + Math.sin(t * 0.6 + s.sway) * 0.4 + age * s.drift, y, s.z + Math.cos(t * 0.5 + s.sway) * 0.4 + age * 0.15);
+    lanternMesh.setMatrixAt(n++, m);
+  }
+  lanternMesh.count = n;
+  lanternMesh.instanceMatrix.needsUpdate = true;
+  lanternMesh.material.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.15;
+}
+if (location.hash === '#lanterns') { lanternSeen = true; setTimeout(function go(k = 0) { if (world) lanternNight(); else if (k < 40) setTimeout(() => go(k + 1), 500); }, 2500); }
+window.__insulaLanterns = (ms) => lanternNight(ms);
+
 // Sky override while the show runs: eases to night over 4 seconds, back after the show.
 function fireworksSky(dayT) {
   if (!fwShow) return dayT;
@@ -2545,9 +2701,18 @@ function declutter() {
 // Showers come and go on a shared schedule (from the clock, so every viewer sees the same weather): the day is
 // cut into 12-minute windows and about one in five is rainy, fading in and out over a minute. #rain forces it on.
 const RAIN_WINDOW = 12 * 60 * 1000;
+// The island's own weather (month two: the storm, then winter) overrides the passing showers.
+function weatherKind() {
+  if (location.hash === '#snow') return 'winter';
+  const w = latest?.weather;
+  return w && w.until > Date.now() ? w.kind : null;
+}
 function rainAmount() {
   if (location.hash === '#rain') return 1;
   if (location.hash === '#dry') return 0;
+  const wk = weatherKind();
+  if (wk === 'storm') return 1;
+  if (wk === 'winter') return 0.7;
   const now = Date.now(), w = Math.floor(now / RAIN_WINDOW);
   const h = (Math.imul(w ^ 0x5bd1e995, 2654435761) >>> 0) % 100;
   if (h >= 20) return 0;
@@ -2584,14 +2749,18 @@ function applyRain(target, dt) {
   scene.fog.color.copy(skyUniforms.horizon.value);
   // The drops: slanted streaks falling through a box that follows the camera's focus.
   rain.t += dt;
-  const c = controls.target, p = rain.pos, fall = 28, len = 1.3, wind = 0.25;
+  // Winter falls as slow, drifting snow; the storm as heavy, wind-blown rain.
+  const wk = weatherKind();
+  const snow = wk === 'winter';
+  rain.lines.material.color.setHex(snow ? 0xffffff : 0xb9d3ea);
+  const c = controls.target, p = rain.pos, fall = snow ? 4.5 : wk === 'storm' ? 34 : 28, len = snow ? 0.22 : 1.3, wind = snow ? 0.9 : wk === 'storm' ? 0.6 : 0.25;
   rain.seeds.forEach(([sx, sy, sz, sp], i) => {
     const y = (((sy - rain.t * fall * sp / RAIN_BOX.h) % 1) + 1) % 1;
     const x = c.x + sx * RAIN_BOX.w + (1 - y) * wind * 6, z = c.z + sz * RAIN_BOX.w, top = c.y - 4 + y * RAIN_BOX.h;
     p.set([x, top, z, x - wind * len, top - len, z], i * 6);
   });
   rain.lines.geometry.attributes.position.needsUpdate = true;
-  rain.lines.material.opacity = 0.6 * r;
+  rain.lines.material.opacity = (snow ? 0.95 : 0.6) * r;
 }
 
 const clock = new THREE.Clock();
@@ -2601,6 +2770,7 @@ function frame() {
   const dayT = fireworksSky(timeOverride ?? (latest ? (latest.time + (performance.now() - latestAt) / SKY_MS) % 1 : 0.3));
   const hour = applyTime(dayT);
   applyRain(rainAmount(), dt);
+  stepLanterns(t);
   if (latest) {
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
     $('#clock').textContent = `Day ${latest.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -2661,7 +2831,16 @@ function frame() {
     if (tail) tail.rotation.y = Math.sin(t * 3) * 0.4;
     const tools = g.userData.tools;
     for (const [k, tl] of Object.entries(tools)) tl.g.visible = a.activity === k;
-    if ((a.activity === 'mining' || a.activity === 'chopping' || a.activity === 'building' || a.activity === 'farming') && tools[a.activity]) {
+    if (a.activity === 'diving') {
+      // Under the lagoon's surface, bobbing up for air now and then.
+      const s = Math.sin(t * 1.3 + rec.pos.x);
+      body.position.y = -0.95 + Math.max(0, s) * 0.8;
+    } else if (a.activity === 'picking' && tools.picking) {
+      // Reach up into the tree, then lower the basket.
+      const s = Math.sin(t * 2.2 + rec.pos.x);
+      tools.picking.g.rotation.x = -0.4 - Math.max(0, s) * 1.1;
+      body.position.y += Math.max(0, s) * 0.06;
+    } else if ((a.activity === 'mining' || a.activity === 'chopping' || a.activity === 'building' || a.activity === 'farming') && tools[a.activity]) {
       const tl = tools[a.activity];
       const s = Math.sin(t * (a.activity === 'mining' ? 5 : a.activity === 'building' ? 7 : a.activity === 'farming' ? 3.5 : 6) + rec.pos.x);
       tl.g.rotation.x = -Math.abs(s) * 1.5;
