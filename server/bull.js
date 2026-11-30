@@ -28,6 +28,8 @@ export class BullEscrow {
     this.arbiter = opts.arbiter ?? 'bank';
     this.expiryHours = opts.expiryHours ?? 168;
     this.fetch = opts.fetch ?? globalThis.fetch;
+    this.polls = opts.polls ?? 8;
+    this.pollMs = opts.pollMs ?? 2500;
     this.day = null;
     this.today = 0;
     this.pausedUntil = 0;
@@ -135,22 +137,38 @@ export class BullEscrow {
       let a = await this.agreement(id);
       if (a.status === 'open' && !a.conditions?.[0]?.met) {
         await this.chain.contractCall(this.arbiter, a.agreement || a.contract, `${ATTEST}${word(id)}${word(0)}`, 0n);
-        a = await this.agreement(id);
+        // The attest usually releases the coins in the same transaction, but Bull's API takes a few seconds to see it.
+        a = await this.#settled(id);
       }
       if (a.status === 'open' && a.releaseTransaction) {
         const t = a.releaseTransaction;
         await this.chain.contractCall(this.arbiter, t.to, t.data, BigInt(t.value || 0));
-        a = await this.agreement(id);
+        a = await this.#settled(id);
       }
-      if (a.status !== 'released') throw new Error(`agreement ${id} is ${a.status} after release`);
+      if (a.status !== 'released') {
+        // Not a failure: the agreement just isn't settled yet as far as the API knows. The sweep tries again.
+        const e = new Error(`agreement ${id} is ${a.status}, not released yet`);
+        e.soft = true;
+        throw e;
+      }
       this.chain.adjust?.(payee, amount);
       this.stats.released++;
       this.#note('released', { id, payee, amount });
       return { id, url: pageUrl(id) };
     } catch (e) {
-      this.#fail(e);
+      if (!e.soft) this.#fail(e);
       throw e;
     }
+  }
+
+  // Re-read an agreement until it leaves 'open' or offers a release transaction (up to ~20 s).
+  async #settled(id) {
+    let a = await this.agreement(id);
+    for (let i = 0; i < this.polls && a.status === 'open' && !a.releaseTransaction; i++) {
+      await new Promise((r) => setTimeout(r, this.pollMs));
+      a = await this.agreement(id);
+    }
+    return a;
   }
 
   // An expired agreement whose job never finished goes back to the client.

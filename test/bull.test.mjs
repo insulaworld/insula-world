@@ -108,3 +108,21 @@ test('an expired escrow is refunded to the client', async () => {
   assert.equal(await bull.refund({ id: '41', payer: 'felix', amount: 50 }), true);
   assert.equal(chain.balances.felix, 1050);
 });
+
+test('an attest that releases on its own is picked up once the API catches up, and a slow API is not a failure', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch, pollMs: 1, polls: 3 });
+  let reads = 0;
+  const origFetch = api.fetch;
+  // After the attest, the API still says "open" for two reads, then "released".
+  const fetch = async (url, o) => { if (/agreements\/41/.test(url) && chain.calls.length) { reads++; if (reads > 2) api.agreements[41].status = 'released'; } return origFetch(url, o); };
+  bull.fetch = fetch;
+  await bull.release({ id: '41', payee: 'bea', amount: 30 });
+  assert.equal(chain.calls.length, 1, 'only the attest was sent');
+  assert.equal(chain.balances.bea, 130);
+  const slow = new BullEscrow(fakeChain(), { enabled: 'on', fetch: fakeBull().fetch, pollMs: 1, polls: 1 });
+  await assert.rejects(slow.release({ id: '41', payee: 'bea', amount: 5 }));
+  await assert.rejects(slow.release({ id: '41', payee: 'bea', amount: 5 }));
+  assert.equal(slow.view().failed, 0);
+  assert.equal(slow.canUse(), true, 'not paused');
+});
