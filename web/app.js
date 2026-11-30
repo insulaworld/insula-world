@@ -38,6 +38,16 @@ controls.minDistance = 7;
 controls.maxDistance = 95;
 controls.autoRotate = !REDUCED;
 controls.autoRotateSpeed = 0.25;
+// Getting around on a desktop, like a map: drag to move across the island, right-drag (or Shift/Ctrl + drag) to
+// turn, scroll to zoom toward the cursor, WASD or the arrow keys to glide, double-click (or click a place name) to
+// fly there. Phones keep the default touch controls.
+const FINE_POINTER = !matchMedia('(pointer: coarse)').matches; // a mouse or trackpad (not a phone or tablet)
+controls.screenSpacePanning = false; // panning slides along the ground, not up into the sky
+controls.zoomToCursor = true;
+controls.panSpeed = 1.1;
+if (FINE_POINTER) controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+// The first time someone takes the camera, the slow tour stops so it doesn't fight them.
+controls.addEventListener('start', () => { if (controls.autoRotate) controls.autoRotate = false; navHint?.classList.add('used'); });
 
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b7f4a, 0.9);
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -573,6 +583,9 @@ function buildWorld(w) {
     el.textContent = p.label;
     $('#bubbles').appendChild(el);
     const rec = { el, pos: new THREE.Vector3(p.x, heights[p.x][p.z] + (p.label === 'Mine' ? 4.2 : 5.4), p.z), zone: p.zone || null, label: p.label };
+    el.classList.add('go');
+    el.title = `Fly to ${p.label}`;
+    el.addEventListener('click', (ev) => { ev.stopPropagation(); flyTo(p.x, p.z, 30); });
     places.push(rec);
     if (p.zone) zoneTags.push(rec);
   }
@@ -2626,6 +2639,8 @@ function stepLanterns(t) {
 }
 if (location.hash === '#lanterns') { lanternSeen = true; setTimeout(function go(k = 0) { if (world) lanternNight(); else if (k < 40) setTimeout(() => go(k + 1), 500); }, 2500); }
 window.__insulaLanterns = (ms) => lanternNight(ms);
+window.__insulaFly = (x, z, d) => flyTo(x, z, d);
+window.__insulaView = () => ({ target: controls.target.toArray().map((v) => +v.toFixed(1)), camera: camera.position.toArray().map((v) => +v.toFixed(1)), autoRotate: controls.autoRotate }); // for testing the controls
 
 // Sky override while the show runs: eases to night over 4 seconds, back after the show.
 function fireworksSky(dayT) {
@@ -2787,6 +2802,68 @@ function applyRain(target, dt) {
   rain.lines.material.opacity = (snow ? 0.95 : 0.6) * r;
 }
 
+// ---------- Desktop navigation helpers ----------
+const navKeys = new Set();
+const NAV = { w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
+addEventListener('keydown', (e) => {
+  if (walk.on || film || /input|textarea|select/i.test(document.activeElement?.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (NAV[k]) { navKeys.add(k); controls.autoRotate = false; navHint?.classList.add('used'); if (k.startsWith('arrow')) e.preventDefault(); }
+});
+addEventListener('keyup', (e) => navKeys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => navKeys.clear());
+let flight = null; // { from, to, t0, ms }: a smooth glide of the view's focus to a point
+function flyTo(x, z, dist) {
+  if (!world || walk.on || film) return;
+  if (camMode !== 'orbit') document.querySelector('#cams button[data-cam="orbit"]')?.click();
+  controls.autoRotate = false;
+  const to = new THREE.Vector3(x, Math.max(world.waterLevel + 1, world.heights[Math.round(x)]?.[Math.round(z)] ?? 3) + 1.5, z);
+  flight = { from: controls.target.clone(), to, offFrom: camera.position.clone().sub(controls.target), dist, t0: performance.now(), ms: 900 };
+}
+function stepNav(dt) {
+  if (!world || walk.on || film) return;
+  if (flight) {
+    const k = Math.min(1, (performance.now() - flight.t0) / flight.ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    const off = flight.offFrom.clone();
+    if (flight.dist) off.setLength(THREE.MathUtils.lerp(flight.offFrom.length(), flight.dist, e));
+    controls.target.lerpVectors(flight.from, flight.to, e);
+    camera.position.copy(controls.target).add(off);
+    if (k >= 1) flight = null;
+  }
+  if (navKeys.size) {
+    // Glide relative to where the camera faces, faster when zoomed out.
+    const fwd = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0).normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    let mx = 0, mz = 0;
+    for (const k of navKeys) { mx += NAV[k][0]; mz += NAV[k][1]; }
+    const speed = (6 + camera.position.distanceTo(controls.target) * 0.35) * dt;
+    const move = right.multiplyScalar(mx).add(fwd.multiplyScalar(mz)).normalize().multiplyScalar(speed);
+    if (move.lengthSq()) { controls.target.add(move); camera.position.add(move); }
+  }
+  // Keep the view's focus over the map.
+  const lim = world.size - 4, cx = THREE.MathUtils.clamp(controls.target.x, 4, lim), cz = THREE.MathUtils.clamp(controls.target.z, 4, lim);
+  if (cx !== controls.target.x || cz !== controls.target.z) {
+    camera.position.x += cx - controls.target.x; camera.position.z += cz - controls.target.z;
+    controls.target.x = cx; controls.target.z = cz;
+  }
+}
+// Double-click the island to fly there.
+const navRay = new THREE.Raycaster(), navPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -3), navHit = new THREE.Vector3();
+renderer.domElement.addEventListener('dblclick', (e) => {
+  if (walk.on || film || !world) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  navRay.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  if (navRay.ray.intersectPlane(navPlane, navHit)) flyTo(navHit.x, navHit.z, Math.min(40, camera.position.distanceTo(controls.target)));
+});
+// A small how-to for mouse users, until they've used it once.
+const navHint = FINE_POINTER ? document.createElement('div') : null;
+if (navHint) {
+  navHint.id = 'nav-hint';
+  navHint.innerHTML = '<b>Drag</b> to move · <b>Right-drag</b> to turn · <b>Scroll</b> to zoom · <b>WASD</b> to glide · <b>Double-click</b> to fly there';
+  document.body.appendChild(navHint);
+  setTimeout(() => navHint.classList.add('used'), 45_000);
+}
+
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
@@ -2795,6 +2872,7 @@ function frame() {
   const hour = applyTime(dayT);
   applyRain(rainAmount(), dt);
   stepLanterns(t);
+  stepNav(dt);
   if (latest) {
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
     $('#clock').textContent = `Day ${latest.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;

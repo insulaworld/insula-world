@@ -986,3 +986,12 @@ button.vote-why { font: 500 11.5px var(--body); border: 0; background: rgba(255,
 .rm-list .rm-progress .row { font-size: 10.5px; }
 .rm-ready { margin-top: 3px; font-size: 10.5px; color: var(--accent); }
 @media (max-width: 900px) { #roadmap:not(.open-mobile) .rm-tabs { display: none; } }
+
+/* Desktop navigation: place names fly you there; a one-time how-to for mouse users. */
+.tag.place.go { pointer-events: auto; cursor: pointer; }
+.tag.place.go:hover { color: var(--accent); }
+#nav-hint { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 30; padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: rgba(255, 255, 255, 0.8); font: 400 12px var(--body); white-space: nowrap; pointer-events: none; transition: opacity 0.6s; }
+#nav-hint b { color: #fff; font-weight: 600; }
+#nav-hint.used { opacity: 0; }
+@media (max-width: 900px) { #nav-hint { display: none; } }
+body.film #nav-hint { display: none; }
