@@ -100,7 +100,16 @@ export class BullEscrow {
         if (step.name === 'createAgreement') created = r;
       }
       if (!created?.receipt) throw new Error('no createAgreement receipt');
-      const id = await this.#findId(created.receipt, plan.termsHash, plan.agreement);
+      // From here the coins are locked on-chain: whatever happens, the caller must not pay a second time.
+      let id;
+      try {
+        id = await this.#findId(created.receipt, plan.termsHash, plan.agreement);
+      } catch (e) {
+        e.locked = true;
+        e.txUrl = created.url;
+        this.chain.adjust?.(payer, -amount);
+        throw e;
+      }
       this.chain.adjust?.(payer, -amount);
       this.fails = 0;
       this.stats.locked++;
@@ -124,9 +133,16 @@ export class BullEscrow {
         if (n > 0n && n < 1_000_000_000n) cands.push(n.toString());
       }
     }
-    for (const id of [...new Set(cands)]) {
-      try { if ((await this.agreement(id)).termsHash?.toLowerCase() === termsHash?.toLowerCase()) return id; } catch {}
+    const ids = [...new Set(cands)];
+    // Bull's API can take a few seconds to index a new agreement: keep asking for up to ~20 s.
+    for (let round = 0; round <= this.polls; round++) {
+      if (round) await new Promise((r) => setTimeout(r, this.pollMs));
+      for (const id of ids) {
+        try { if ((await this.agreement(id)).termsHash?.toLowerCase() === termsHash?.toLowerCase()) return id; } catch {}
+      }
     }
+    // Still not indexed: the agreement contract's event names exactly one id, so that's ours.
+    if (ids.length === 1) return ids[0];
     throw new Error('could not find the new agreement id');
   }
 

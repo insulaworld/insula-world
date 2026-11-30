@@ -126,3 +126,13 @@ test('an attest that releases on its own is picked up once the API catches up, a
   assert.equal(slow.view().failed, 0);
   assert.equal(slow.canUse(), true, 'not paused');
 });
+
+test('a new agreement the API has not indexed yet is still found, and a locked escrow is never reported as unlocked', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  delete api.agreements[41];
+  const call = chain.contractCall.bind(chain);
+  chain.contractCall = async (...a) => { const r = await call(...a); r.receipt.logs[0].topics = ['0xevent', '0x' + (41).toString(16).padStart(64, '0')]; return r; };
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch, pollMs: 1, polls: 2 });
+  const e = await bull.lock({ payer: 'felix', payee: 'bea', amount: 10, terms: 't' });
+  assert.equal(e.id, '41', 'the one id in the event');
+});

@@ -12,15 +12,30 @@ test('an open Bull order is saved, released by the sweep with a delivery line, t
   const [a, b] = Object.keys(new Sim(world, chain, {}).agents);
   const order = { id: 9001, kind: 'order', type: '6 ore', client: a, builder: b, fee: 132, status: 'done', bull: { id: '77', released: false, lockedAt: Date.now() } };
   const sim = new Sim(world, chain, { saved: { orders: [order] } });
-  assert.equal(sim.serialize().orders.length, 1, 'open orders are saved');
+  assert.ok(sim.serialize().orders.some((o) => o.bull.id === '77'), 'open orders are saved');
   const released = [];
   sim.bull = { live: true, expiryHours: 168, save: () => ({}), release: async (x) => { released.push(x); return { id: x.id, url: `https://www.bull.family/agreement/${x.id}` }; } };
   await sim.bullSweep();
-  assert.deepEqual(released, [{ id: '77', payee: b, amount: 132 }]);
-  const ev = sim.history.at(-1);
+  assert.deepEqual(released.filter((x) => x.id === '77'), [{ id: '77', payee: b, amount: 132 }]);
+  assert.ok(!released.some((x) => x.id === '29'), 'the stray escrow is never released');
+  const ev = sim.history.filter((e) => e.kind === 'escrow').at(-1);
   assert.equal(ev.kind, 'escrow');
   assert.match(ev.text, /6 ore delivered to/);
   assert.equal(ev.bull.url, 'https://www.bull.family/agreement/77');
-  assert.equal(sim.orders.length, 0);
-  assert.equal(sim.serialize().orders.length, 0);
+  assert.ok(!sim.orders.some((o) => o.bull.id === '77'));
+});
+
+test('the stray Nov 30 escrow is tracked for a refund to the buyer, never released to the seller', async () => {
+  const sim = new Sim(world, chain, {});
+  const stray = sim.orders.find((o) => o.bull.id === '29');
+  assert.ok(stray, 'adopted on load');
+  const calls = [];
+  sim.bull = { live: true, expiryHours: 168, save: () => ({}), release: async (x) => { calls.push(['release', x]); }, refund: async (x) => { calls.push(['refund', x]); return true; } };
+  await sim.bullSweep();
+  assert.equal(calls.length, 0, 'nothing before it expires');
+  stray.bull.lockedAt = Date.now() - 170 * 3_600_000;
+  await sim.bullSweep();
+  assert.deepEqual(calls, [['refund', { id: '29', payer: 'penny', amount: 182 }]]);
+  const again = new Sim(world, chain, { saved: sim.serialize() });
+  assert.ok(!again.orders.some((o) => o.bull.id === '29'), 'not adopted again after the refund');
 });

@@ -35,6 +35,9 @@ const GLUT_FADE_MS = 20 * 60 * 1000;
 const IMPORT_MARKUP = 1.6;
 const ORDER_MIN = Number(process.env.BULL_ORDER_MIN || 100); // coins: bulk orders at or above this go through Bull escrow
 const ORDER_RELEASE_DELAY_MS = 90_000;
+const STRAY_ESCROWS = [
+  { id: 'stray-29', kind: 'order', type: '14 fish (paid twice)', client: 'penny', builder: 'bea', fee: 182, status: 'refund', bull: { id: '29', released: false, lockedAt: Date.parse('2026-11-30T17:21:25Z') } },
+];
 // Food spoils: above the pantry (bigger with a house), this share of the extra rots every minute.
 const SPOIL = { items: ['fish', 'grain'], pantry: 12, perHouseLevel: 8, rate: 0.12, everyMs: 60_000 };
 
@@ -270,6 +273,13 @@ export class Sim {
     this.savedBull = saved?.bull || null;
     // Bulk goods orders paid through Bull escrow, kept until the coins are released (or refunded).
     this.orders = (saved?.orders || []).map((o) => ({ ...o, bull: { ...o.bull, pending: false } }));
+    // Escrows that were locked but also paid directly (Nov 30, before the id lookup waited for Bull's API):
+    // the goods were already paid for, so these go back to the buyer when they expire instead of to the seller.
+    this.refundsDone = saved?.refundsDone || [];
+    for (const r of STRAY_ESCROWS) {
+      if (this.refundsDone.includes(r.bull.id) || this.orders.some((o) => o.bull.id === r.bull.id)) continue;
+      this.orders.push({ ...r, bull: { ...r.bull } });
+    }
     this.festivalAt = saved?.festivalAt || null; // Bull escrow stats (see bull.js; the escrow itself is set up in index.js)
     this.visitors = null;
     this.agents = {};
@@ -350,7 +360,13 @@ export class Sim {
     let e;
     try {
       e = await this.bull.lock({ payer: from, payee: to, amount, terms: `Insula ${tag} | ${text}` });
-    } catch {
+    } catch (err) {
+      // Locked on-chain but the agreement id is unknown: never pay again. The coins stay in escrow and Bull's
+      // own expiry refund returns them; the island logs it so a person can settle it by hand.
+      if (err.locked) {
+        this.log(`Bull escrow for "${text}" is locked but its agreement id couldn't be read; it will be settled by hand.`);
+        return { sig: null, url: err.txUrl, bull: null, lost: true, decision: rec?.id || null, hash: rec?.hash || null, rule: rec ? null : how.rule };
+      }
       return null;
     }
     if (rec) {
@@ -521,7 +537,7 @@ export class Sim {
       genesis: this.genesis, started: this.started, savedAt: Date.now(),
       visitors: this.visitors ? this.visitors.save() : this.savedVisitors || undefined,
       market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings, bull: this.bull?.save(),
-      orders: this.orders.filter((o) => !o.bull.released && !o.bull.refunded),
+      orders: this.orders.filter((o) => !o.bull.released && !o.bull.refunded), refundsDone: this.refundsDone,
       credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects, festivalAt: this.festivalAt || null,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
@@ -1696,7 +1712,9 @@ export class Sim {
         if (await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee })) {
           job.bull.refunded = true;
           job.status = 'done';
-          this.log(`Bull refunded ${job.fee} coins to ${this.agents[job.client]?.name || job.client}: the ${job.type} was never built.`);
+          const who = this.agents[job.client]?.name || job.client;
+          this.log(job.kind === 'order' ? `Bull refunded ${job.fee} coins to ${who} from escrow #${job.bull.id} (${job.type}).` : `Bull refunded ${job.fee} coins to ${who}: the ${job.type} was never built.`);
+          if (job.kind === 'order') { this.refundsDone.push(job.bull.id); this.orders = this.orders.filter((o) => o !== job); }
         }
       } catch {}
     }
