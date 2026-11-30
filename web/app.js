@@ -2460,10 +2460,22 @@ function renderRoadmap(state) {
   const nextHtml = (next
     ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s ready' : 'waiting on the economy'}</b>${next.title}: ${next.summary}${bar}`
     : '<b>The city stands</b>Two months told. The economy keeps running on its own.') + voteHtml;
-  const list = state.eras.filter((e) => e.id !== 'genesis').map((e) =>
-    `<li class="${e.unlocked ? 'done' : e === next ? 'next' : ''}"><span class="d">D${e.day + 1}${e.after ? '+' : ''}</span><span>${e.title}</span></li>`).join('') +
-    '<li class="more"><span class="d">D61+</span><span>To be continued…</span></li>';
-  const projects = (state.projects || []).map((p) => {
+  // Two tabs: this month's story (with a progress bar on every unlock the economy still has to earn), and
+  // month one's, kept short and out of the way.
+  const month = rmMonth;
+  const bar2 = (e) => {
+    const p = e.progress;
+    if (!p || e.unlocked) return '';
+    if (p.pct >= 100) return '<div class="rm-ready">Earned · opens on its day</div>';
+    const what = p.kind === 'gdp' ? `GDP ${fmt(p.have)} / ${fmt(p.need)}` : p.kind === 'buildings' ? `${p.have} / ${p.need} buildings` : 'project under way';
+    return `<div class="rm-progress"><div class="row"><span>${what}</span><span>${p.pct}%</span></div><div class="bar"><div style="width:${p.pct}%"></div></div></div>`;
+  };
+  const shown = state.eras.filter((e) => e.id !== 'genesis' && (month === 1 ? e.day < 31 : e.day >= 31));
+  const list = shown.map((e) =>
+    `<li class="${e.unlocked ? 'done' : e === next ? 'next' : ''}"><span class="d">D${e.day + 1}${e.after ? '+' : ''}</span><span>${e.title}${month === 2 ? bar2(e) : ''}</span></li>`).join('') +
+    (month === 2 ? '<li class="more"><span class="d">D61+</span><span>To be continued…</span></li>' : '');
+  const M1 = ['townhall', 'granary', 'lighthouse', 'markethall', 'harbor', 'monument'];
+  const projects = (state.projects || []).filter((p) => (month === 1) === M1.includes(p.id)).map((p) => {
     const pct = p.status === 'done' ? 100 : Math.min(100, Math.round((p.funded / p.need) * 100));
     const status = p.status === 'done' ? 'built' : p.status === 'funding' ? `${fmt(p.funded)} / ${fmt(p.need)}` : 'funded · building';
     return `<div class="proj ${p.status === 'done' ? 'done' : ''}"><div class="row"><span>${p.label}</span><span>${status}</span></div><div class="bar"><div style="width:${pct}%"></div></div></div>`;
@@ -2474,6 +2486,18 @@ function renderRoadmap(state) {
   $('#rm-next').innerHTML = nextHtml;
   $('#rm-list').innerHTML = list;
   $('#rm-projects').innerHTML = projects;
+}
+let rmMonth = 2;
+try { if (localStorage.getItem('insula-rm-month') === '1') rmMonth = 1; } catch {}
+for (const b of document.querySelectorAll('#rm-tabs button')) {
+  b.classList.toggle('on', Number(b.dataset.m) === rmMonth);
+  b.addEventListener('click', () => {
+    rmMonth = Number(b.dataset.m);
+    try { localStorage.setItem('insula-rm-month', String(rmMonth)); } catch {}
+    for (const x of document.querySelectorAll('#rm-tabs button')) x.classList.toggle('on', x === b);
+    rmCache = '';
+    if (latest) renderRoadmap(latest);
+  });
 }
 $('#rm-toggle').addEventListener('click', () => {
   const r = $('#roadmap');
