@@ -33,6 +33,8 @@ const GLUT = { ore: 30, fish: 50, wood: 60, grain: 60 };
 const GLUT_FADE_MS = 20 * 60 * 1000;
 // Imports: the mainland always sells, but at a premium. Coins paid go back to the bank.
 const IMPORT_MARKUP = 1.6;
+const ORDER_MIN = Number(process.env.BULL_ORDER_MIN || 100); // coins: bulk orders at or above this go through Bull escrow
+const ORDER_RELEASE_DELAY_MS = 90_000;
 // Food spoils: above the pantry (bigger with a house), this share of the extra rots every minute.
 const SPOIL = { items: ['fish', 'grain'], pantry: 12, perHouseLevel: 8, rate: 0.12, everyMs: 60_000 };
 
@@ -266,6 +268,8 @@ export class Sim {
     this.shippedAt = Date.now();
     this.savedVisitors = saved?.visitors || null; // Open Borders: outside agents (see visitors.js)
     this.savedBull = saved?.bull || null;
+    // Bulk goods orders paid through Bull escrow, kept until the coins are released (or refunded).
+    this.orders = (saved?.orders || []).map((o) => ({ ...o, bull: { ...o.bull, pending: false } }));
     this.festivalAt = saved?.festivalAt || null; // Bull escrow stats (see bull.js; the escrow itself is set up in index.js)
     this.visitors = null;
     this.agents = {};
@@ -517,6 +521,7 @@ export class Sim {
       genesis: this.genesis, started: this.started, savedAt: Date.now(),
       visitors: this.visitors ? this.visitors.save() : this.savedVisitors || undefined,
       market: this.market, decisions: this.decisions, loans: this.loans, jobs: this.jobs, buildings: this.buildings, bull: this.bull?.save(),
+      orders: this.orders.filter((o) => !o.bull.released && !o.bull.refunded),
       credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects, festivalAt: this.festivalAt || null,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
@@ -1316,15 +1321,29 @@ export class Sim {
         buyer.speak("Wait... I'm short.");
         return this.#noDeal(seller, buyer, item, price, agent, side);
       }
-      const text = `${buyer.name} bought ${n} ${item} from ${seller.name} for ${amount} coins (${price} each)`;
+      let text = `${buyer.name} bought ${n} ${item} from ${seller.name} for ${amount} coins (${price} each)`;
       try {
-        const res = await this.#pay(buyer.id, seller.id, amount, text, { by: agent });
+        // A bulk order (BULL_ORDER_MIN coins or more) goes through Bull escrow: the buyer locks the coins, the
+        // seller delivers, the island attests the delivery and Bull pays the seller. Otherwise it's paid directly.
+        let res = null;
+        if (amount >= ORDER_MIN) {
+          const escrowText = `${buyer.name} locked ${amount} coins in a Bull escrow for ${n} ${item} from ${seller.name} (${price} each)`;
+          res = await this.#escrow(buyer.id, seller.id, amount, escrowText, { by: agent });
+          if (res) text = escrowText;
+        }
+        if (!res) res = await this.#pay(buyer.id, seller.id, amount, text, { by: agent });
         seller.inv[item] -= n;
         buyer.inv[item] += n;
-        seller.remember(`sold ${n} ${item} to ${buyer.name} at ${price}`);
-        buyer.remember(`bought ${n} ${item} from ${seller.name} at ${price}`);
+        seller.remember(`sold ${n} ${item} to ${buyer.name} at ${price}${res.bull ? ' (paid through Bull escrow on delivery)' : ''}`);
+        buyer.remember(`bought ${n} ${item} from ${seller.name} at ${price}${res.bull ? ' (paid through Bull escrow on delivery)' : ''}`);
         this.#record(item, price, amount);
         this.emit({ type: 'trade', kind: item, item, from: buyer.id, to: seller.id, amount, qty: n, price, text, ...res });
+        if (res.bull) {
+          const order = { id: this.nextId++, kind: 'order', type: `${n} ${item}`, client: buyer.id, builder: seller.id, fee: amount, status: 'done', bull: { id: res.bull.id, released: false, lockedAt: Date.now() } };
+          this.orders.push(order);
+          // Delivered on the spot; give Bull's API a minute to index the new agreement before the island attests.
+          setTimeout(() => this.#releaseEscrow(order), ORDER_RELEASE_DELAY_MS).unref?.();
+        }
         this.mood(seller, 'happy');
         this.mood(buyer, 'happy');
       } catch (e) {
@@ -1652,9 +1671,12 @@ export class Sim {
     try {
       const r = await this.bull.release({ id: job.bull.id, payee: job.builder, amount: job.fee });
       job.bull.released = true;
-      const text = `Bull released ${job.fee} coins from escrow to ${builder?.name || job.builder}: ${client?.name || job.client}'s ${job.type} is built`;
+      const text = job.kind === 'order'
+        ? `Bull released ${job.fee} coins from escrow to ${builder?.name || job.builder}: ${job.type} delivered to ${client?.name || job.client}`
+        : `Bull released ${job.fee} coins from escrow to ${builder?.name || job.builder}: ${client?.name || job.client}'s ${job.type} is built`;
       this.emit({ type: 'trade', kind: 'escrow', from: job.client, to: job.builder, amount: job.fee, text, sig: null, url: r.url, bull: { id: job.bull.id, url: r.url } });
-      builder?.remember(`Bull released my ${job.fee} for ${client?.name || 'a client'}'s ${job.type}`);
+      builder?.remember(job.kind === 'order' ? `Bull released my ${job.fee} for the ${job.type} I delivered to ${client?.name || 'a buyer'}` : `Bull released my ${job.fee} for ${client?.name || 'a client'}'s ${job.type}`);
+      if (job.kind === 'order') this.orders = this.orders.filter((o) => o !== job);
     } catch (e) {
       this.log(`Bull escrow ${job.bull.id} could not be released yet (${String(e.message || e).slice(0, 80)}); the island will try again.`);
     } finally {
@@ -1665,7 +1687,7 @@ export class Sim {
   // Every few minutes: retry releases that failed, and refund escrows whose job never finished in time.
   async bullSweep() {
     if (!this.bull?.live) return;
-    for (const job of this.jobs) {
+    for (const job of [...this.jobs, ...this.orders]) {
       if (!job.bull || job.bull.released || job.bull.refunded || job.bull.pending) continue;
       if (job.status === 'done') { await this.#releaseEscrow(job); continue; }
       job.bull.lockedAt ??= Date.now();
