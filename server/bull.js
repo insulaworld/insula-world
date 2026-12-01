@@ -72,6 +72,20 @@ export class BullEscrow {
 
   agreement(id) { return this.#api(`/agreements/${id}?chain=${CHAIN}`); }
 
+  // Bull can move to a new agreement contract (agreement numbers restart there). An escrow locked on an older
+  // contract must never be settled using a same-numbered agreement on the new one.
+  async #mine(id, contract) {
+    const a = await this.agreement(id);
+    const at = (a.contract || a.agreement || '').toLowerCase();
+    if (contract && at && at !== contract.toLowerCase()) {
+      const e = new Error(`agreement ${id} now belongs to a different Bull contract; escrow ${id} on ${contract.slice(0, 10)}… needs settling by hand`);
+      e.soft = true;
+      e.moved = true;
+      throw e;
+    }
+    return a;
+  }
+
   #note(kind, entry) {
     this.stats.recent.unshift({ kind, at: Date.now(), ...entry });
     this.stats.recent.length = Math.min(this.stats.recent.length, 30);
@@ -134,7 +148,7 @@ export class BullEscrow {
       this.stats.locked++;
       this.stats.volume += amount;
       this.#note('locked', { id, payer, payee, amount, tx: created.url });
-      return { id, url: pageUrl(id), txUrl: created.url };
+      return { id, url: pageUrl(id), txUrl: created.url, contract: plan.agreement || null };
     } catch (e) {
       this.#fail(e);
       throw e;
@@ -167,9 +181,9 @@ export class BullEscrow {
 
   // The job is done: the arbiter attests, then the coins are released to the builder (Bull's keeper may
   // release first; either way we read the agreement back before crediting).
-  async release({ id, payee, amount }) {
+  async release({ id, payee, amount, contract = null }) {
     try {
-      let a = await this.agreement(id);
+      let a = await this.#mine(id, contract);
       if (a.status === 'open' && !a.conditions?.[0]?.met) {
         await this.chain.contractCall(this.arbiter, a.agreement || a.contract, `${ATTEST}${word(id)}${word(0)}`, 0n);
         // The attest usually releases the coins in the same transaction, but Bull's API takes a few seconds to see it.
@@ -207,8 +221,8 @@ export class BullEscrow {
   }
 
   // An expired agreement whose job never finished goes back to the client.
-  async refund({ id, payer, amount }) {
-    const a = await this.agreement(id);
+  async refund({ id, payer, amount, contract = null }) {
+    const a = await this.#mine(id, contract);
     if (a.status === 'open' && a.refundTransaction) {
       const t = a.refundTransaction;
       await this.chain.contractCall(this.arbiter, t.to, t.data, BigInt(t.value || 0));

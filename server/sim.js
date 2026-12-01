@@ -47,7 +47,7 @@ const WEATHER = {
   thaw: { label: 'thaw', work: { grain: 0.65, fruit: 0.7, fish: 0.8 }, ship: 1.05, boat: 1, regrow: 2 },
 };
 const STRAY_ESCROWS = [
-  { id: 'stray-29', kind: 'order', type: '14 fish (paid twice)', client: 'penny', builder: 'bea', fee: 182, status: 'refund', bull: { id: '29', released: false, lockedAt: Date.parse('2026-11-30T17:21:25Z') } },
+  { id: 'stray-29', kind: 'order', type: '14 fish (paid twice)', client: 'penny', builder: 'bea', fee: 182, status: 'refund', bull: { id: '29', contract: '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6', released: false, lockedAt: Date.parse('2026-11-30T17:21:25Z') } },
 ];
 // Food spoils: above the pantry (bigger with a house), this share of the extra rots every minute.
 const SPOIL = { items: ['fish', 'grain', 'fruit'], pantry: 12, perHouseLevel: 8, rate: 0.12, everyMs: 60_000 };
@@ -301,6 +301,8 @@ export class Sim {
     // the goods were already paid for, so these go back to the buyer when they expire instead of to the seller.
     this.refundsDone = saved?.refundsDone || [];
     for (const r of STRAY_ESCROWS) {
+      const had = this.orders.find((o) => o.id === r.id);
+      if (had) { had.bull.contract ||= r.bull.contract; continue; } // saved before contracts were recorded
       if (this.refundsDone.includes(r.bull.id) || this.orders.some((o) => o.bull.id === r.bull.id)) continue;
       this.orders.push({ ...r, bull: { ...r.bull } });
     }
@@ -397,7 +399,7 @@ export class Sim {
       rec.txs.push({ sig: null, url: e.txUrl, from, to, amount, text, bull: e.id });
       this.emit({ type: 'decision', record: rec });
     }
-    return { sig: null, url: e.txUrl, bull: { id: e.id, url: e.url }, decision: rec?.id || null, hash: rec?.hash || null, rule: rec ? null : how.rule };
+    return { sig: null, url: e.txUrl, bull: { id: e.id, url: e.url, contract: e.contract || null }, decision: rec?.id || null, hash: rec?.hash || null, rule: rec ? null : how.rule };
   }
 
   // Seal a decision record that moves no money (a candidacy, a vote): fingerprint it like a payment decision
@@ -1557,7 +1559,7 @@ export class Sim {
         this.#tally(seller, 'coins', 'traded', amount);
         this.emit({ type: 'trade', kind: item, item, from: buyer.id, to: seller.id, amount, qty: n, price, text, ...res });
         if (res.bull) {
-          const order = { id: this.nextId++, kind: 'order', type: `${n} ${item}`, client: buyer.id, builder: seller.id, fee: amount, status: 'done', bull: { id: res.bull.id, released: false, lockedAt: Date.now() } };
+          const order = { id: this.nextId++, kind: 'order', type: `${n} ${item}`, client: buyer.id, builder: seller.id, fee: amount, status: 'done', bull: { id: res.bull.id, contract: res.bull.contract || null, released: false, lockedAt: Date.now() } };
           this.orders.push(order);
           // Delivered on the spot; give Bull's API a minute to index the new agreement before the island attests.
           setTimeout(() => this.#releaseEscrow(order), ORDER_RELEASE_DELAY_MS).unref?.();
@@ -1783,7 +1785,7 @@ export class Sim {
       if (!res) res = await this.#pay(client.id, builder.id, fee, text, { by: client });
       this.jobs.push({
         id: this.nextId++, kind: spec.kind, type: spec.type, client: client.id, builder: builder.id, fee, status: 'queued',
-        bull: res.bull ? { id: res.bull.id, released: false, lockedAt: Date.now() } : undefined,
+        bull: res.bull ? { id: res.bull.id, contract: res.bull.contract || null, released: false, lockedAt: Date.now() } : undefined,
         plot: plot ? { x: plot.x, z: plot.z, y: plot.y } : null, building: spec.building || null, toLevel: spec.toLevel || 1,
         need: { wood: cost.wood, ore: cost.ore }, buildMs: cost.buildMs,
       });
@@ -1895,7 +1897,7 @@ export class Sim {
     job.bull.pending = true;
     const client = this.agents[job.client], builder = this.agents[job.builder];
     try {
-      const r = await this.bull.release({ id: job.bull.id, payee: job.builder, amount: job.fee });
+      const r = await this.bull.release({ id: job.bull.id, payee: job.builder, amount: job.fee, contract: job.bull.contract || null });
       job.bull.released = true;
       const text = job.kind === 'order'
         ? `Bull released ${job.fee} coins from escrow to ${builder?.name || job.builder}: ${job.type} delivered to ${client?.name || job.client}`
@@ -1919,7 +1921,7 @@ export class Sim {
       job.bull.lockedAt ??= Date.now();
       if (Date.now() - job.bull.lockedAt < (this.bull.expiryHours + 1) * 3_600_000) continue;
       try {
-        if (await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee })) {
+        if (await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee, contract: job.bull.contract || null })) {
           job.bull.refunded = true;
           job.status = 'done';
           const who = this.agents[job.client]?.name || job.client;

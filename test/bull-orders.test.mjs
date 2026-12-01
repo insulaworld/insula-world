@@ -16,7 +16,7 @@ test('an open Bull order is saved, released by the sweep with a delivery line, t
   const released = [];
   sim.bull = { live: true, expiryHours: 168, save: () => ({}), release: async (x) => { released.push(x); return { id: x.id, url: `https://www.bull.family/agreement/${x.id}` }; } };
   await sim.bullSweep();
-  assert.deepEqual(released.filter((x) => x.id === '77'), [{ id: '77', payee: b, amount: 132 }]);
+  assert.deepEqual(released.filter((x) => x.id === '77'), [{ id: '77', payee: b, amount: 132, contract: null }]);
   assert.ok(!released.some((x) => x.id === '29'), 'the stray escrow is never released');
   const ev = sim.history.filter((e) => e.kind === 'escrow').at(-1);
   assert.equal(ev.kind, 'escrow');
@@ -35,7 +35,7 @@ test('the stray Nov 30 escrow is tracked for a refund to the buyer, never releas
   assert.equal(calls.length, 0, 'nothing before it expires');
   stray.bull.lockedAt = Date.now() - 170 * 3_600_000;
   await sim.bullSweep();
-  assert.deepEqual(calls, [['refund', { id: '29', payer: 'penny', amount: 182 }]]);
+  assert.deepEqual(calls, [['refund', { id: '29', payer: 'penny', amount: 182, contract: '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6' }]]);
   const again = new Sim(world, chain, { saved: sim.serialize() });
   assert.ok(!again.orders.some((o) => o.bull.id === '29'), 'not adopted again after the refund');
 });

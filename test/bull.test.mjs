@@ -158,3 +158,13 @@ test('a step that fails its pre-check right after the approve is retried, and th
   chain.contractCall = async (...a) => { if (a[2] === '0xcreate') throw new Error('this payment would fail on-chain (error 0x12345678)'); return call(...a); };
   await assert.rejects(bull.lock({ payer: 'felix', payee: 'bea', amount: 10, terms: 't' }), /createAgreement: this payment would fail/);
 });
+
+test('an escrow from an older Bull contract is never settled through a same-numbered agreement on the new one', async () => {
+  const chain = fakeChain(); const api = fakeBull();
+  api.agreements[41] = { ...api.agreements[41], contract: '0x68EA365B103f98392B1e5Be9f38d4AD47B5178Ed', status: 'open', refundTransaction: { to: '0x68EA', data: '0xrefund', value: '0' } };
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: api.fetch, pollMs: 1, polls: 1 });
+  await assert.rejects(bull.refund({ id: '41', payer: 'felix', amount: 50, contract: '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6' }), /different Bull contract/);
+  await assert.rejects(bull.release({ id: '41', payee: 'bea', amount: 50, contract: '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6' }), /different Bull contract/);
+  assert.equal(chain.calls.length, 0, 'nothing sent');
+  assert.equal(bull.view().failed, 0, 'not counted as a failure');
+});
