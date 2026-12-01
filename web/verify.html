@@ -343,6 +343,7 @@ async function loadValidated() {
     const v = await fetch('/api/validation').then((r) => r.json());
     if (!v.validations?.length) return;
     const ex = 'https://robinhoodchain.blockscout.com';
+    const wholeWeek = (t) => ((t - 4 * 86400) % (7 * 86400)) === 0; // Monday 00:00 UTC
     const day = (t) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     $('#val-agent').textContent = `#${v.agentId}`;
     $('#vals').innerHTML = v.validations.map((x) => {
@@ -352,6 +353,7 @@ async function loadValidated() {
       return `<div class="val"><div class="score${x.response < 50 ? ' low' : ''}">${x.response}</div><div>
         <div class="who">${who} ${what}</div>
         <div class="fine">${x.timestamp ? `Answered on-chain ${day(x.timestamp)} · ` : ''}score ${x.response}/100</div>
+        ${x.response < 50 && x.since && !(wholeWeek(x.since) && wholeWeek(x.until)) ? `<div class="fine">Hey counts whole UTC weeks only (Monday to Monday). This window started and ended mid-week, so no week in it could count.</div>` : ''}
         <div class="links"><a href="${ex}/tx/${esc(x.tx)}" target="_blank" rel="noopener">Answer on Blockscout ↗</a>${x.requestTx ? `<a href="${ex}/tx/${esc(x.requestTx)}" target="_blank" rel="noopener">Our request ↗</a>` : ''}${proof}</div>
       </div></div>`;
     }).join('');

@@ -55,9 +55,10 @@
     <h2><span class="n">3</span>Ask Hey to validate <span class="ok" id="ok3"></span></h2>
     <p class="muted">One transaction: <code>validationRequest(Hey's validator, agentId, claim, keccak256(claim))</code> on the ERC-8004 validation registry. The claim must match Hey's format character for character; confirm it with them.</p>
     <div class="row">
-      <div><label>Window start (UTC)</label><input id="since" type="date"></div>
-      <div><label>Window end (UTC, must be in the past)</label><input id="until" type="date"></div>
+      <div><label>Window start (a Monday, UTC)</label><input id="since" type="date"></div>
+      <div><label>Window end (a Monday, UTC, in the past)</label><input id="until" type="date"></div>
     </div>
+    <p class="muted" id="weeknote">Hey counts whole UTC weeks only (Monday 00:00 to Monday 00:00), so both dates are Mondays.</p>
     <label>Claim (requestURI)</label>
     <input id="claim">
     <label>requestHash = keccak256(claim)</label>
@@ -92,15 +93,23 @@ let signer, me, agentId = null;
 
 // The claim, in Hey's format: hey-ship-claim:1:insula-world:<since>:<until> (unix seconds).
 const day = (s) => Math.floor(Date.parse(s + 'T00:00:00Z') / 1000);
-// Weekly runs: the window ends today (00:00 UTC) and starts where the last validated window ended, so the
-// windows chain together with no gaps. With no earlier validation, it's the last 7 days.
+// Hey counts a code week only when the whole UTC week (Monday 00:00 to the next Monday 00:00) sits inside the
+// window, so windows always run Monday to Monday: they end on the last Monday that has passed and start where
+// the last window Hey scored 100 ended (back to that week's Monday, since a part-week never counted), so they chain together with no gaps.
+// With no earlier validation, it's the last whole week.
 const iso = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+const WEEK = 7 * 86400, MON = 4 * 86400; // 1970-01-01 was a Thursday; the first Monday 00:00 UTC is day 4
+const mondayOnOrBefore = (t) => t - (((t - MON) % WEEK) + WEEK) % WEEK;
 const today = day(new Date().toISOString().slice(0, 10));
-$('until').value = iso(today);
-$('since').value = iso(today - 7 * 86400);
+const lastMonday = mondayOnOrBefore(today);
+$('until').value = iso(lastMonday);
+$('since').value = iso(lastMonday - WEEK);
 fetch('/api/validation').then((r) => r.json()).then((v) => {
-  const last = Math.max(0, ...(v.validations || []).map((x) => x.until || 0));
-  if (last && last < today && !$('since').dataset.touched) { $('since').value = iso(last); claim(); }
+  const last = Math.max(0, ...(v.validations || []).filter((x) => x.response >= 50).map((x) => x.until || 0));
+  if (!last || $('since').dataset.touched) return;
+  const since = mondayOnOrBefore(last);
+  if (since < lastMonday) { $('since').value = iso(since); claim(); }
+  else $('weeknote').textContent = `Every whole week up to ${iso(since)} is already validated. The next one ends Monday ${iso(since + WEEK)} 00:00 UTC; ask after that.`;
 }).catch(() => {});
 const rehash = () => { $('hash').value = ethers.keccak256(ethers.toUtf8Bytes($('claim').value)); };
 function claim() {
@@ -186,6 +195,7 @@ $('request').onclick = async () => {
     const c = $('claim').value.trim(), parts = c.split(':'), until = Number(parts.at(-1)), since = Number(parts.at(-2));
     if (!(until < Date.now() / 1000)) throw new Error('The window has to have ended already.');
     if (!(until > since) || until - since > 400 * 86400) throw new Error('The window must be positive and at most 400 days.');
+    if (mondayOnOrBefore(since) !== since || mondayOnOrBefore(until) !== until) throw new Error('Hey only counts whole UTC weeks: the start and the end must both be a Monday at 00:00 UTC.');
     $('request').disabled = true;
     const hash = ethers.keccak256(ethers.toUtf8Bytes(c));
     log('request: confirm in your wallet…');
