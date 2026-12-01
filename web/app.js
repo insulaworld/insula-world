@@ -2605,7 +2605,7 @@ let lanternMesh = null, lanternSeeds = null, lanternShow = null, lanternSeen = f
 function lanternNight(durationMs = 120_000) {
   if (!world) return;
   if (!lanternMesh) {
-    lanternMesh = new THREE.InstancedMesh(new RoundedBoxGeometry(0.5, 0.62, 0.5, 1, 0.1), new THREE.MeshStandardMaterial({ color: 0xffb35c, emissive: 0xff8a2a, emissiveIntensity: 1.6, roughness: 0.6 }), LANTERN_N);
+    lanternMesh = new THREE.InstancedMesh(new RoundedBoxGeometry(0.75, 0.95, 0.75, 1, 0.14), new THREE.MeshStandardMaterial({ color: 0xffb35c, emissive: 0xff8a2a, emissiveIntensity: 1.6, roughness: 0.6 }), LANTERN_N);
     lanternMesh.frustumCulled = false;
     scene.add(lanternMesh);
   }
@@ -2792,7 +2792,7 @@ function applyRain(target, dt) {
   const wk = weatherKind();
   const snow = wk === 'winter';
   rain.lines.material.color.setHex(snow ? 0xffffff : 0xb9d3ea);
-  const c = controls.target, p = rain.pos, fall = snow ? 4.5 : wk === 'storm' ? 34 : 28, len = snow ? 0.22 : 1.3, wind = snow ? 0.9 : wk === 'storm' ? 0.6 : 0.25;
+  const c = controls.target, p = rain.pos, fall = snow ? 4.5 : wk === 'storm' ? 34 : 28, len = snow ? 0.45 : 1.3, wind = snow ? 0.9 : wk === 'storm' ? 0.6 : 0.25;
   rain.seeds.forEach(([sx, sy, sz, sp], i) => {
     const y = (((sy - rain.t * fall * sp / RAIN_BOX.h) % 1) + 1) % 1;
     const x = c.x + sx * RAIN_BOX.w + (1 - y) * wind * 6, z = c.z + sz * RAIN_BOX.w, top = c.y - 4 + y * RAIN_BOX.h;
