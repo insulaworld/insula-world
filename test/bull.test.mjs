@@ -168,3 +168,17 @@ test('an escrow from an older Bull contract is never settled through a same-numb
   assert.equal(chain.calls.length, 0, 'nothing sent');
   assert.equal(bull.view().failed, 0, 'not counted as a failure');
 });
+
+test('a legacy-contract escrow is refunded by the payer calling refund(id) on the old contract', async () => {
+  const chain = fakeChain();
+  const bull = new BullEscrow(chain, { enabled: 'on', fetch: fakeBull().fetch });
+  const OLD = '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6';
+  assert.equal(await bull.refundLegacy({ id: '29', payer: 'felix', amount: 182, contract: OLD }), true);
+  const c = chain.calls.at(-1);
+  assert.equal(c.from, 'felix');
+  assert.equal(c.to, OLD);
+  assert.equal(c.data, '0x278ecde1' + (29).toString(16).padStart(64, '0'));
+  assert.equal(chain.balances.felix, 1182);
+  chain.contractCall = async () => { throw new Error('this payment would fail on-chain (refund: error 0x12345678)'); };
+  assert.equal(await bull.refundLegacy({ id: '29', payer: 'felix', amount: 182, contract: OLD }), false, 'not yet allowed: nothing happens');
+});

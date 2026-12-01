@@ -1921,7 +1921,15 @@ export class Sim {
       job.bull.lockedAt ??= Date.now();
       if (Date.now() - job.bull.lockedAt < (this.bull.expiryHours + 1) * 3_600_000) continue;
       try {
-        if (await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee, contract: job.bull.contract || null })) {
+        // An escrow on a Bull contract the API no longer serves is refunded by calling the contract directly.
+        let done;
+        try {
+          done = await this.bull.refund({ id: job.bull.id, payer: job.client, amount: job.fee, contract: job.bull.contract || null });
+        } catch (e) {
+          if (!e.moved) throw e;
+          done = await this.bull.refundLegacy({ id: job.bull.id, payer: job.client, amount: job.fee, contract: job.bull.contract });
+        }
+        if (done) {
           job.bull.refunded = true;
           job.status = 'done';
           const who = this.agents[job.client]?.name || job.client;

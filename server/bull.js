@@ -15,6 +15,7 @@
 const API = 'https://www.bull.family/api/v1';
 const CHAIN = 'robinhood';
 const ATTEST = '0xa3bb24cc'; // attest(uint256 id, uint256 index)
+const REFUND = '0x278ecde1'; // refund(uint256 id), on the agreement contract (found in its bytecode)
 const word = (n) => BigInt(n).toString(16).padStart(64, '0');
 
 export const pageUrl = (id) => `https://www.bull.family/agreement/${id}`;
@@ -232,6 +233,25 @@ export class BullEscrow {
     this.chain.adjust?.(payer, amount);
     this.stats.refunded++;
     this.#note('refunded', { id, payer, amount });
+    return true;
+  }
+
+  // Refund on an older Bull agreement contract (one the API has moved on from): the payer's own wallet calls
+  // refund(uint256 id) on it directly (or the arbiter, if only it may). The node checks the call first, so if it isn't allowed (not expired yet,
+  // already settled) nothing is sent and this just returns false.
+  async refundLegacy({ id, payer, amount, contract }) {
+    if (!contract) return false;
+    // Payer first; if the contract only lets the arbiter refund, the island's bank (the arbiter) tries.
+    let sent = false;
+    for (const from of [payer, this.arbiter]) {
+      try { await this.chain.contractCall(from, contract, `${REFUND}${word(id)}`, 0n); sent = true; break; } catch (e) {
+        console.warn(`[bull] legacy refund ${id} from ${from}: ${e.message}`);
+      }
+    }
+    if (!sent) return false;
+    this.chain.adjust?.(payer, amount);
+    this.stats.refunded++;
+    this.#note('refunded', { id, payer, amount, contract });
     return true;
   }
 
