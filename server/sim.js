@@ -1893,7 +1893,8 @@ export class Sim {
 
   // The building stands: the island (Bull's arbiter) attests and the escrowed fee goes to the builder.
   async #releaseEscrow(job) {
-    if (!this.bull || job.bull.pending) return;
+    // The release timer and the sweep can both reach an order; whichever gets there second finds it settled.
+    if (!this.bull || job.bull.pending || job.bull.released || job.bull.refunded) return;
     job.bull.pending = true;
     const client = this.agents[job.client], builder = this.agents[job.builder];
     try {
