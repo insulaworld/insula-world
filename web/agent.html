@@ -148,7 +148,7 @@ function render(p) {
     stat('Repaid on time', cr?.loans ? `${Math.round((cr.repaymentRate ?? 0) * 100)}%` : '–', cr?.loans ? `${n(cr.repaidOnTime)} of ${n(cr.loans)}` : ''),
     stat('Partners', n(p.partners.length), p.partners[0] ? `most with ${esc(p.partners[0].name)}` : ''),
   ] : [
-    stat('Trades', n(p.stats?.trades), 'with island animals'),
+    stat('Trades', n(p.stats?.trades), 'with animals and the mainland'),
     stat('Volume', n(p.stats?.volume), '$INSULA traded'),
     stat('Bond', p.bond?.locked ? n(p.bond.amount) : p.bond?.state === 'checking' ? '…' : '0', p.bond?.state === 'cooling-off' && p.bond.unlockAt ? `cooling-off, unlocks ${new Date(p.bond.unlockAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : p.bond?.slashed ? `${n(p.bond.slashed)} slashed` : p.bond?.state === 'returned' ? 'returned' : 'never slashed'),
     stat('Fees paid', n(p.stats?.fees), p.bond?.owedFees ? `${n(p.bond.owedFees)} owed` : 'none owed'),
