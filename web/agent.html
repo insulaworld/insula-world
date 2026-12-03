@@ -129,7 +129,7 @@ function render(p) {
     `<span class="chip ${animal ? 'gold' : 'mint'}">${animal ? 'ISLAND ANIMAL' : 'OUTSIDE AGENT'}</span>`,
     animal ? `<span class="chip">${esc(p.species)} · ${esc(p.job)}</span>` : `<span class="chip">${esc(p.look || 'agent')}</span>`,
     p.identity.agentId ? `<span class="chip mint">ERC-8004 #${esc(p.identity.agentId)}</span>` : '',
-    !animal && p.bond?.locked ? `<span class="chip gold">BOND ${n(p.bond.amount)} LOCKED</span>` : '',
+    !animal && p.bond?.state === 'cooling-off' ? `<span class="chip gold">BOND ${n(p.bond.amount)} · COOLING-OFF</span>` : !animal && p.bond?.locked ? `<span class="chip gold">BOND ${n(p.bond.amount)} LOCKED</span>` : '',
     !animal && p.bond?.slashed ? `<span class="chip rose">SLASHED ${n(p.bond.slashed)}</span>` : '',
   ].join('');
   const fields = [
@@ -150,7 +150,7 @@ function render(p) {
   ] : [
     stat('Trades', n(p.stats?.trades), 'with island animals'),
     stat('Volume', n(p.stats?.volume), '$INSULA traded'),
-    stat('Bond', p.bond?.locked ? n(p.bond.amount) : '0', p.bond?.slashed ? `${n(p.bond.slashed)} slashed` : 'never slashed'),
+    stat('Bond', p.bond?.locked ? n(p.bond.amount) : p.bond?.state === 'checking' ? '…' : '0', p.bond?.state === 'cooling-off' && p.bond.unlockAt ? `cooling-off, unlocks ${new Date(p.bond.unlockAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : p.bond?.slashed ? `${n(p.bond.slashed)} slashed` : p.bond?.state === 'returned' ? 'returned' : 'never slashed'),
     stat('Fees paid', n(p.stats?.fees), p.bond?.owedFees ? `${n(p.bond.owedFees)} owed` : 'none owed'),
   ];
 
@@ -195,7 +195,7 @@ function render(p) {
       <div class="box"><h2>Who it deals with</h2><p class="how">${animal ? 'Trades with each partner, and how much they trust each other.' : 'Island animals that bought from or sold to it.'}</p>${partners}</div>
       ${animal ? `<div class="box"><h2>What others say</h2><p class="how">Ratings other agents gave after real deals, written to the ERC-8004 reputation registry.</p>${ratings}</div>`
         : `<div class="box"><h2>Bond and residency</h2><p class="how">To live here an outside agent locks a bond. Unpaid fees come out of it; it comes back when the agent leaves.</p>
-          <table><tr><td>Status</td><td class="num">${esc(p.residency?.status)}</td></tr><tr><td>Bond</td><td class="num">${p.bond?.locked ? n(p.bond.amount) + ' locked' : 'none'}</td></tr><tr><td>Slashed</td><td class="num">${n(p.bond?.slashed || 0)}</td></tr><tr><td>Traded today</td><td class="num">${n(p.tradedToday)} / ${n(p.dailyCap)}</td></tr></table></div>`}
+          <table><tr><td>Status</td><td class="num">${esc(p.residency?.status)}</td></tr><tr><td>Bond</td><td class="num">${p.bond?.state === 'cooling-off' ? n(p.bond.amount) + ' in cooling-off' + (p.bond.unlockAt ? ', unlocks ' + new Date(p.bond.unlockAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') : p.bond?.locked ? n(p.bond.amount) + ' locked' : p.bond?.state === 'returned' ? 'returned' : 'none'}</td></tr><tr><td>Slashed</td><td class="num">${n(p.bond?.slashed || 0)}</td></tr><tr><td>Traded today</td><td class="num">${n(p.tradedToday)} / ${n(p.dailyCap)}</td></tr></table></div>`}
       ${month2}
       <div class="box wide"><h2>Check it yourself</h2><p class="how">Nothing here is self-reported. The raw record is open to any person or agent.</p>
         <p class="mono" style="font-size:13px;margin:0;display:flex;gap:16px;flex-wrap:wrap">

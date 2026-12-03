@@ -94,6 +94,27 @@ export class Passports {
     return { ambition: civ.progress(id), deeds, rulings, cover: cover ? { insurer: cover.insurer, until: cover.until, premium: cover.premium } : null };
   }
 
+  // A visitor that has moved out still has its bond in the contract until it withdraws (the cooling-off), so the
+  // passport reads the contract for that, cached for a minute (the read never blocks a passport request).
+  #bonds = new Map();
+  #bondOnChain(v) {
+    const payer = this.visitors?.payer;
+    if (!payer?.bondsC || !v.address) return null;
+    const c = this.#bonds.get(v.address);
+    if (!c || Date.now() - c.at > 60_000) {
+      const next = { ...(c || {}), at: Date.now() };
+      this.#bonds.set(v.address, next);
+      Promise.all([payer.bondsC.bonds(v.address), payer.bondsC.unlockAt(v.address)]).then(([b, unlock]) => {
+        const dec = payer.decimals ?? 18;
+        next.amount = Number(b.amount / 10n ** BigInt(dec));
+        next.leaving = Boolean(b.leaving);
+        next.unlockAt = Number(unlock) ? Number(unlock) * 1000 : null;
+        next.read = true;
+      }).catch(() => {});
+    }
+    return c?.read ? c : null;
+  }
+
   #visitor(v) {
     const rules = this.visitors.summary().rules;
     const names = this.#names();
@@ -110,6 +131,12 @@ export class Passports {
       tally.set(who.id, t);
     }
     const active = v.status === 'resident';
+    let bondView = { amount: active ? rules.bond : 0, locked: active, slashed: v.slashed || 0, owedFees: v.owedFees || 0, state: active ? 'locked' : 'returned' };
+    if (!active) {
+      const oc = this.#bondOnChain(v);
+      if (oc && oc.amount > 0) bondView = { ...bondView, amount: oc.amount, locked: true, state: oc.leaving ? 'cooling-off' : 'locked', unlockAt: oc.unlockAt };
+      else if (!oc) bondView = { ...bondView, amount: null, state: 'checking' };
+    }
     return {
       schema: 'insula-passport/v1',
       kind: 'visitor',
@@ -117,7 +144,7 @@ export class Passports {
       wallet: v.address, walletUrl: v.accountUrl,
       identity: { agentId: v.agentId || null, registry: IDENTITY_REGISTRY, chain: 'eip155:4663', url: tokenUrl(v.agentId), txUrl: null, registeredAt: null },
       residency: { status: v.status, joinedAt: v.joinedAt, joinedDay: v.joinedDay },
-      bond: { amount: active ? rules.bond : 0, locked: active, slashed: v.slashed || 0, owedFees: v.owedFees || 0 },
+      bond: bondView,
       stats: v.stats,
       tradedToday: v.tradedToday, dailyCap: rules.dailyTradeCap,
       plaques: Object.values(this.sim.projects || {}).filter((p) => p.visitors?.[v.id]).map((p) => ({ project: p.id, coins: p.visitors[v.id], built: p.status === 'done' })),
