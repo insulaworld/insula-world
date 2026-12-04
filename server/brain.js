@@ -215,7 +215,11 @@ function describe(ctx, short = false) {
 // Anything that matters (hunger, a loan, a job, night for the thief, a big change in coins) wakes the AI up.
 const ROUTINE = new Set(['work', 'rest']);
 const AUTOPILOT_MAX = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT) ?? 8);
-const AUTOPILOT_MS = 300_000;
+const AUTOPILOT_MS = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT_MS) || 300_000);
+// Cost control: the share of the remaining everyday decisions that go to the AI (0..1). The rest use the rule brain.
+// Only when the agent's situation is unchanged since its last decision: hunger, coins, a full or spoiling load
+// and the like change the situation and wake the AI. Haggles keep their own AI calls. 1 = every decision.
+const LLM_SHARE = Math.min(1, Math.max(0, Number((typeof process !== 'undefined' && process.env?.LLM_SHARE) ?? 1)));
 function situation(ctx) {
   const s = ctx.self;
   return [
@@ -316,6 +320,10 @@ export async function decide(agent, ctx, options) {
       return { option: same, qty: same.maxQty || 1, price: null, thought: plan.thought, say: null, brain: 'autopilot' };
     }
   }
+  // Same situation as last time (nothing important changed): only LLM_SHARE of these go to the AI.
+  const sameSit = agent._lastSit === sit;
+  agent._lastSit = sit;
+  if (LLM_ON && LLM_SHARE < 1 && sameSit && Math.random() >= LLM_SHARE) { usage.ruleShortcuts++; agent._plan = null; return fallbackDecide(agent, ctx, options); }
   const llm = await askLLM(
     agent,
     `${describe(ctx)}\n\nWhat next? Fill in <item>/<who> from the line, e.g. sell:fish:bruno.\n${menu(options)}`,
