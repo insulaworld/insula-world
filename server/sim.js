@@ -959,7 +959,8 @@ export class Sim {
         if (Date.now() - began < 1500) await sleep(2500);
         // Pace: after each action the agent rests a while before deciding again (THINK_GAP_MS, in .env).
         // Slows the whole island: fewer AI calls, fewer trades, less gas. 0 = no rest.
-        const rest = Number(process.env.THINK_GAP_MS || 0);
+        // COST_MODE=low (fly.toml): at least 60 s between decisions.
+        const rest = Math.max(Number(process.env.THINK_GAP_MS || 0), process.env.COST_MODE === 'low' ? 60_000 : 0);
         if (rest > 0) {
           const until = Date.now() + rest * (0.7 + Math.random() * 0.6);
           // Rest at home (beside your own house) most of the time, so the town spreads out instead of

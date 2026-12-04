@@ -25,6 +25,8 @@ export class BullEscrow {
     this.chain = chain;
     this.enabled = (opts.enabled ?? process.env.BULL) === 'on';
     this.dailyCap = Number(opts.dailyCap ?? process.env.BULL_DAILY_CAP ?? 40);
+    // COST_MODE=low (fly.toml): at most 5 escrows a day, whatever BULL_DAILY_CAP says.
+    if (opts.dailyCap == null && process.env.COST_MODE === 'low') this.dailyCap = Math.min(this.dailyCap, 5);
     this.ref = opts.ref ?? process.env.BULL_REF ?? null;
     this.arbiter = opts.arbiter ?? 'bank';
     this.expiryHours = opts.expiryHours ?? 168;

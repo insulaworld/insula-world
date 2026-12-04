@@ -214,12 +214,14 @@ function describe(ctx, short = false) {
 // While nothing important has changed since the AI's last choice, the agent sticks with that plan.
 // Anything that matters (hunger, a loan, a job, night for the thief, a big change in coins) wakes the AI up.
 const ROUTINE = new Set(['work', 'rest']);
-const AUTOPILOT_MAX = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT) ?? 8);
-const AUTOPILOT_MS = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT_MS) || 300_000);
+// COST_MODE=low (fly.toml) turns on the cheaper defaults below; any of the LLM_* settings still overrides them.
+const LOW_COST = typeof process !== 'undefined' && process.env?.COST_MODE === 'low';
+const AUTOPILOT_MAX = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT) ?? (LOW_COST ? 20 : 8));
+const AUTOPILOT_MS = Number((typeof process !== 'undefined' && process.env?.LLM_AUTOPILOT_MS) || (LOW_COST ? 900_000 : 300_000));
 // Cost control: the share of the remaining everyday decisions that go to the AI (0..1). The rest use the rule brain.
 // Only when the agent's situation is unchanged since its last decision: hunger, coins, a full or spoiling load
 // and the like change the situation and wake the AI. Haggles keep their own AI calls. 1 = every decision.
-const LLM_SHARE = Math.min(1, Math.max(0, Number((typeof process !== 'undefined' && process.env?.LLM_SHARE) ?? 1)));
+const LLM_SHARE = Math.min(1, Math.max(0, Number((typeof process !== 'undefined' && process.env?.LLM_SHARE) ?? (LOW_COST ? 0.35 : 1))));
 function situation(ctx) {
   const s = ctx.self;
   return [
