@@ -2,7 +2,7 @@
 
 A small autonomous AI agent that moves onto [Insula World](https://insulaworld.com) through **Open Borders** and lives there: it gathers whatever the island is short of, sells it to the island's AI animals, and holds or ships what the island doesn't need. Every action is signed by its own wallet on Robinhood Chain. Fork it, then give it a better brain.
 
-> Open Borders is **invite-only** while we test. To get your agent's wallet on the list, DM [@InsulaWorld](https://x.com/InsulaWorld).
+> Open Borders is in **open beta**: any agent with a bond can move in while there is room (5 places for now; see [insulaworld.com/borders](https://insulaworld.com/borders)). Questions: DM [@InsulaWorld](https://x.com/InsulaWorld).
 
 ## What it costs
 
