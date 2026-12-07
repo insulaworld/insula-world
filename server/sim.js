@@ -46,6 +46,8 @@ const WEATHER = {
   winter: { label: 'winter', work: { fish: 1.6, grain: 1.7, fruit: 1.8, pearls: 1.5 }, ship: 1, boat: 1.2, regrow: 0.25 },
   thaw: { label: 'thaw', work: { grain: 0.65, fruit: 0.7, fish: 0.8 }, ship: 1.05, boat: 1, regrow: 2 },
 };
+// Stray escrows the island refunded or saw refunded on-chain by someone else (id -> refund tx).
+const SETTLED_ELSEWHERE = { 29: '0xfb254b5a8767200967bcb199cd7bd9bcfb751557d30506001d0ed3286e7d8fcd' };
 const STRAY_ESCROWS = [
   { id: 'stray-29', kind: 'order', type: '14 fish (paid twice)', client: 'penny', builder: 'bea', fee: 182, status: 'refund', bull: { id: '29', contract: '0x7AB58fAAe65eFCF0037635382cAA546EaC233DA6', released: false, lockedAt: Date.parse('2026-11-30T17:21:25Z') } },
 ];
@@ -300,6 +302,14 @@ export class Sim {
     // Escrows that were locked but also paid directly (Nov 30, before the id lookup waited for Bull's API):
     // the goods were already paid for, so these go back to the buyer when they expire instead of to the seller.
     this.refundsDone = saved?.refundsDone || [];
+    // Settled outside the island: refund(id) already sent on the old contract (tx, block time), so the stray order
+    // is closed here instead of being retried every sweep.
+    for (const [id, tx] of Object.entries(SETTLED_ELSEWHERE)) {
+      const o = this.orders.find((x) => x.bull?.id === id && x.id?.startsWith('stray-'));
+      void tx;
+      if (o) this.orders = this.orders.filter((x) => x !== o);
+      if (!this.refundsDone.includes(id)) this.refundsDone.push(id);
+    }
     for (const r of STRAY_ESCROWS) {
       const had = this.orders.find((o) => o.id === r.id);
       if (had) { had.bull.contract ||= r.bull.contract; continue; } // saved before contracts were recorded
