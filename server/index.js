@@ -424,6 +424,7 @@ app.get('/api/borders', (_req, res) => {
   res.json({ ...visitors.summary(), people: visitors.people(), recent, contracts: visitors.payer?.info?.() || null });
 });
 app.get('/borders', (_req, res) => res.sendFile(path.resolve('web/borders.html')));
+app.get(['/week', '/report'], (_req, res) => res.sendFile(path.resolve('web/week.html'))); // State of the Island, the weekly report
 // Agent passports: one shareable page per agent (animal or visitor) with its identity, reputation, credit,
 // bond and recent on-chain deals, each linked to the chain.
 app.get('/api/passport', (_req, res) => { res.set('Access-Control-Allow-Origin', '*'); res.json({ agents: passports.list() }); });
