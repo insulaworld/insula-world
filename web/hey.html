@@ -88,7 +88,7 @@ const VAL_ABI = ['function validationRequest(address validatorAddress, uint256 a
 const RESP = new ethers.Interface(['event ValidationResponse(address indexed validatorAddress, uint256 indexed agentId, bytes32 indexed requestHash, uint8 response, string responseURI, bytes32 responseHash, string tag)']);
 const $ = (id) => document.getElementById(id);
 const log = (t) => { $('log').textContent += t + '\n'; };
-const read = new ethers.JsonRpcProvider(CHAIN.rpc, CHAIN.id, { staticNetwork: true });
+let read = new ethers.JsonRpcProvider(CHAIN.rpc, CHAIN.id, { staticNetwork: true });
 let signer, me, agentId = null;
 
 // The claim, in Hey's format: hey-ship-claim:1:insula-world:<since>:<until> (unix seconds).
@@ -122,6 +122,7 @@ $('claim').oninput = () => { $('claim').dataset.touched = 1; rehash(); };
 claim();
 
 $('connect').onclick = async () => {
+  let step = 'wallet';
   try {
     if (!window.ethereum) throw new Error('No wallet found. Open this page in a browser with your wallet extension.');
     let provider = new ethers.BrowserProvider(window.ethereum);
@@ -131,8 +132,14 @@ $('connect').onclick = async () => {
     provider = new ethers.BrowserProvider(window.ethereum);
     signer = await provider.getSigner();
     me = await signer.getAddress();
+    step = 'network';
     const net = await provider.getNetwork();
-    const bal = await read.getBalance(me);
+    step = 'balance';
+    // Reads go to Robinhood's public RPC; if this browser can't reach it (an ad or tracking blocker, a proxy),
+    // they go through the wallet's own connection instead.
+    let bal;
+    try { bal = await read.getBalance(me); } catch { read = provider; bal = await provider.getBalance(me); }
+    step = 'agent';
     const isDev = me.toLowerCase().startsWith(DEV.start) && me.toLowerCase().endsWith(DEV.end);
     $('who').innerHTML = `${me}<br>network ${net.chainId} · ${ethers.formatEther(bal).slice(0, 10)} ETH`
       + (isDev ? '' : `<br><span class="err">This isn't the dev wallet that verified Insula on HEY (0x0f28…84E1). Hey won't answer requests from it. Switch accounts in your wallet and reconnect.</span>`);
@@ -144,7 +151,7 @@ $('connect').onclick = async () => {
     // Already asked for this claim? Show the request as sent and wait for Hey's answer.
     const sent = await logsBack({ address: VALIDATION, topics: [ethers.id('ValidationRequest(address,uint256,string,bytes32)'), null, null, $('hash').value] }, 2).catch(() => []);
     if (sent.length) { $('ok3').textContent = '✓ requested'; $('request').disabled = true; watch($('hash').value); }
-  } catch (e) { log('connect: ' + (e.shortMessage || e.message)); }
+  } catch (e) { log(`connect (${step}): ` + (e.shortMessage || e.message) + (/fetch/i.test(e.message || '') ? ' — the wallet or this browser could not reach Robinhood Chain. Turn off ad or tracking blockers for this page, check the RPC set for Robinhood Chain in your wallet (https://rpc.mainnet.chain.robinhood.com), and try again.' : '')); }
 };
 
 // The public node only answers log queries spanning under 10M blocks, so look back in chunks.
