@@ -170,6 +170,8 @@ async function logsBack(filter, chunks = 12) {
 async function findAgent() {
   const reg = new ethers.Contract(IDENTITY, ID_ABI, read);
   if ((await reg.balanceOf(me)) === 0n) return;
+  // Insula's agent is #25434: check it directly first, so no wide log search is needed (big block ranges time out).
+  try { if ((await reg.ownerOf(25434n)).toLowerCase() === me.toLowerCase()) return setAgent(25434n); } catch {}
   const logs = await logsBack({ address: IDENTITY, topics: [TRANSFER, null, ethers.zeroPadValue(me, 32)] });
   for (const l of logs.reverse()) {
     const id = BigInt(l.topics[3]);
