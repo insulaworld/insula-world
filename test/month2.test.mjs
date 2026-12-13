@@ -19,7 +19,7 @@ const quick = () => new Sim(world, chain, { dayMs: 1000 }); // short days, so a 
 
 test('month two is laid out in order: Days 31 to 60, every era with something to unlock', () => {
   const m2 = ERAS.filter((e) => e.day >= 31);
-  assert.equal(m2.length, 18);
+  assert.equal(m2.length, 19); // includes the Deep (Day 47)
   assert.deepEqual(m2.map((e) => e.day), [...m2.map((e) => e.day)].sort((a, b) => a - b));
   assert.equal(m2.at(-1).id, 'lanterns');
   for (const e of m2) for (const p of e.unlock.projects || []) assert.ok(PROJECTS[p] && world.sites[p], `${p} has a spec and a site`);

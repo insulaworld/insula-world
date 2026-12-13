@@ -8,8 +8,8 @@ import path from 'node:path';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { generateWorld } from './world.js';
-import { AGENT_DEFS } from './agents.js';
-import { createChain } from './chain.js';
+import { AGENT_DEFS, SEA_IDS } from './agents.js';
+import { createChain, KEYS_DIR, CONFIG_PATH } from './chain.js';
 import { Identity } from './identity.js';
 import { Reputation } from './reputation.js';
 import { Validation } from './validation.js';
@@ -58,7 +58,11 @@ if (fs.existsSync(SAVE) && process.env.INSULA_FRESH !== '1') {
 }
 
 const world = generateWorld({ seed: Number(process.env.SEED || 1337) });
-const chain = await createChain(AGENT_DEFS.map((a) => a.id), saved?.mockBalances);
+// The Deep's sea agents join the chain once their wallets exist (deep-wallets.bat makes them). Until then the
+// Deep stays closed and nothing else changes.
+const seaIds = SEA_IDS.filter((id) => !fs.existsSync(CONFIG_PATH) || process.env.CHAIN === 'mock' || fs.existsSync(path.join(KEYS_DIR, `${id}.json`)));
+if (seaIds.length < SEA_IDS.length) console.log(`[deep] sea wallets missing for ${SEA_IDS.filter((id) => !seaIds.includes(id)).join(', ')}: the Deep stays closed until deep-wallets.bat has run.`);
+const chain = await createChain([...AGENT_DEFS.map((a) => a.id), ...seaIds], saved?.mockBalances);
 if (chain.network) process.env.INSULA_NETWORK = chain.network.replace(/ testnet$/i, '');
 const sim = new Sim(world, chain, { dayMs: DAY_MS, saved });
 // Bull escrow for build contracts (BULL=on): see bull.js.
@@ -101,6 +105,7 @@ app.use(express.static(path.resolve('web')));
 app.use('/vendor/three', express.static(path.resolve('node_modules/three')));
 app.use('/vendor/ethers', express.static(path.resolve('node_modules/ethers/dist')));
 app.get('/api/state', (_req, res) => res.json(sim.state()));
+app.get('/api/deep', (_req, res) => res.json(sim.deep.view()));
 app.get('/api/world', (_req, res) => res.json(world));
 app.get('/api/election', (_req, res) => res.json(sim.election.view()));
 // ERC-8004: each agent's registration file (its agentURI), the domain proof, and the ids so far.
@@ -228,7 +233,8 @@ setInterval(() => {
       s.inv.ore, s.inv.fish, s.inv.wood, s.inv.grain, Math.round(s.balance), s.inv.fruit || 0]; // fruit last: older viewers ignore it
   });
   const v = visitors.list.size ? visitors.view().map((x) => [x.id, round2(x.x), round2(x.z), round2(x.y), round2(x.heading), x.moving ? 1 : 0, x.task, x.activity, x.say]) : undefined;
-  broadcast({ type: 'tick', t: Date.now(), a, v });
+  const deep = sim.deep.open ? sim.deep.view().agents.map((x) => [x.id, round2(x.x), round2(x.z), round2(x.y), round2(x.heading), x.moving ? 1 : 0, x.task, x.activity, x.say, x.lift]) : undefined;
+  broadcast({ type: 'tick', t: Date.now(), a, v, d: deep });
 }, 200);
 setInterval(() => { if (wss.clients.size) broadcast({ type: 'state', state: sim.state() }); }, 2000);
 
@@ -239,6 +245,9 @@ server.listen(PORT, () => {
   console.log(`Brains: ${llm.on ? `AI (${llm.model})` : 'rule-based (set ANTHROPIC_API_KEY for AI brains)'}`);
   console.log(`Timeline: one genesis day = ${DAY_MS === DEFAULT_DAY_MS ? '24 hours' : `${DAY_MS / 1000}s (fast mode)`}. Saving to ${SAVE}\n`);
   sim.start();
+  sim.deep.start();
+  // Local preview only: open the Deep straight away on test money (DEEP_PREVIEW=1).
+  if (process.env.DEEP_PREVIEW === '1' && chain.mode === 'mock') sim.deep.openDeep().catch(() => {});
   visitors.start();
   identity.start();
   reputation.start();

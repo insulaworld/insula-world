@@ -683,6 +683,25 @@ function syncZones(state) {
 
 // ---------- Animals ----------
 const partGeo = new Map();
+function renderSeaCard(rec) {
+  const a = rec.data;
+  const hc = a.hunger >= 7 ? 'var(--rose)' : a.hunger >= 4 ? 'var(--gold)' : 'var(--mint)';
+  const addr = !a.address || a.address.startsWith('MOCK') || a.address.startsWith('M') && a.address.length < 20 ? 'test wallet' : `${a.address.slice(0, 4)}…${a.address.slice(-4)}`;
+  const html = `
+    <div class="row"><div class="who"><span class="pt" style="background:${a.color}"></span><div><div class="name">${a.name}</div><div class="role">${a.species} · ${a.job} · the Deep</div></div></div></div>
+    <div class="bal">${fmt(a.balance)}<small>coins</small></div>
+    <div class="task">${a.task}</div>
+    <div class="chips"><span>${a.inv.kelp} kelp</span><span>${a.inv.coral} coral</span>${a.inv.fruit ? `<span>${a.inv.fruit} fruit</span>` : ''}${a.inv.tools ? `<span>${a.inv.tools} tool${a.inv.tools > 1 ? 's' : ''}</span>` : ''}</div>
+    <div class="meter">Hunger <div class="bar"><div style="width:${a.hunger * 10}%;background:${hc}"></div></div> ${a.hunger}/10</div>
+    <div class="row">${a.accountUrl ? `<a href="${a.accountUrl}" target="_blank" rel="noopener">${addr}</a>` : `<a>${addr}</a>`}<button type="button" class="prof-btn mono" data-dive="${a.id}">Dive to</button></div>`;
+  if (html !== rec.cardHtml) {
+    rec.card.innerHTML = html;
+    rec.cardHtml = html;
+    rec.card.classList.add('sea');
+    rec.card.querySelector('[data-dive]')?.addEventListener('click', (ev) => { ev.stopPropagation(); dive(true, a.id); });
+  }
+}
+
 function part(w, h, d, color, x = 0, y = 0, z = 0, opts = {}) {
   const key = `${w},${h},${d}`;
   if (!partGeo.has(key)) partGeo.set(key, new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.18));
@@ -955,6 +974,100 @@ function buildBot(a, g, body, col, legs, eyes) {
   addTools(g, body, { x: bw / 2 + 0.08, y: by + 0.1, z: 0.25 });
 }
 
+// The Deep's sea agents: an octopus, an anglerfish with a real light on its lure, and a manta whose wings flap.
+function buildSea(a, g, body, col, light, legs, eyes, eyeMat) {
+  const acc = new THREE.Color(a.accent);
+  const dark = col.clone().multiplyScalar(0.6);
+  g.userData.tools = {};
+  const eyePair = (parent, spread, y, z, size = 0.12) => {
+    for (const x of [-spread, spread]) {
+      parent.add(part(size + 0.08, size + 0.08, 0.05, 0xffffff, x, y, z - 0.01, eyeMat));
+      const e = part(size, size, 0.05, 0x111111, x, y, z + 0.02, eyeMat);
+      eyes.push(e); parent.add(e);
+    }
+  };
+  if (a.species === 'octopus') {
+    const head = new THREE.Group();
+    head.position.set(0, 1.25, 0);
+    head.add(part(0.86, 0.96, 0.86, col));
+    head.add(part(0.6, 0.3, 0.6, light, 0, 0.42, -0.05));
+    for (const [x, y] of [[-0.25, 0.1], [0.3, -0.15], [0.05, 0.3]]) head.add(part(0.1, 0.1, 0.04, acc, x, y, 0.44));
+    eyePair(head, 0.2, -0.12, 0.43, 0.13);
+    body.add(head);
+    g.userData.head = head;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const leg = new THREE.Group();
+      leg.position.set(Math.sin(ang) * 0.3, 0.82, Math.cos(ang) * 0.3);
+      leg.rotation.y = ang;
+      const t1 = part(0.18, 0.5, 0.18, col, 0, -0.2, 0.08);
+      t1.rotation.x = 0.5;
+      const t2 = part(0.13, 0.45, 0.13, dark, 0, -0.55, 0.32);
+      t2.rotation.x = 1.0;
+      leg.add(t1, t2);
+      body.add(leg);
+      legs.push(leg);
+    }
+  } else if (a.species === 'anglerfish') {
+    body.add(part(1.0, 0.86, 1.1, col, 0, 1.0, 0));
+    body.add(part(0.84, 0.3, 0.9, dark, 0, 0.56, 0.08));
+    const head = new THREE.Group();
+    head.position.set(0, 1.02, 0.55);
+    head.add(part(0.9, 0.7, 0.3, col));
+    for (let i = 0; i < 5; i++) head.add(part(0.07, 0.16, 0.06, 0xf4f0e0, -0.3 + i * 0.15, -0.22, 0.17, { roughness: 0.3 }));
+    eyePair(head, 0.3, 0.2, 0.16, 0.1);
+    body.add(head);
+    g.userData.head = head;
+    const stalk = part(0.07, 0.07, 0.9, dark, 0, 1.68, 0.55);
+    stalk.rotation.x = -0.5;
+    body.add(stalk);
+    const bulb = part(0.24, 0.24, 0.24, 0xfff3b0, 0, 1.92, 1.0, { emissive: a.accent, emissiveIntensity: 2.6, roughness: 0.2 });
+    body.add(bulb);
+    const glow = new THREE.PointLight(a.accent, 6, 10, 1.6);
+    glow.position.set(0, 1.92, 1.0);
+    body.add(glow);
+    g.userData.lure = { bulb, glow };
+    const tail = new THREE.Group();
+    tail.position.set(0, 1.0, -0.55);
+    tail.add(part(0.1, 0.7, 0.5, dark, 0, 0, -0.25));
+    body.add(tail);
+    g.userData.tail = tail;
+    for (const x of [-0.55, 0.55]) {
+      const fin = new THREE.Group();
+      fin.position.set(x, 0.9, 0.1);
+      fin.add(part(0.36, 0.08, 0.34, acc.clone().lerp(col, 0.5), x * 0.3, 0, 0));
+      body.add(fin);
+      legs.push(fin);
+    }
+  } else {
+    // Manta: a wide, flat diamond with two flapping wings and a long thin tail.
+    body.add(part(0.9, 0.34, 1.3, col, 0, 1.0, 0));
+    body.add(part(0.8, 0.06, 1.16, acc, 0, 0.82, 0));
+    const wings = [];
+    for (const side of [-1, 1]) {
+      const w = new THREE.Group();
+      w.position.set(side * 0.42, 1.0, 0.05);
+      const p1 = part(0.9, 0.16, 0.9, col, side * 0.45, 0, 0);
+      const p2 = part(0.6, 0.1, 0.5, dark, side * 1.05, 0, -0.12);
+      w.add(p1, p2);
+      body.add(w);
+      wings.push({ g: w, side });
+    }
+    g.userData.wings = wings;
+    const head = new THREE.Group();
+    head.position.set(0, 1.0, 0.72);
+    for (const x of [-0.32, 0.32]) head.add(part(0.14, 0.12, 0.34, dark, x, 0, 0.12));
+    eyePair(head, 0.26, 0.12, 0.05, 0.09);
+    body.add(head);
+    g.userData.head = head;
+    const tail = new THREE.Group();
+    tail.position.set(0, 1.0, -0.65);
+    tail.add(part(0.06, 0.06, 1.3, dark, 0, 0, -0.65));
+    body.add(tail);
+    g.userData.tail = tail;
+  }
+}
+
 function buildAnimal(a) {
   const g = new THREE.Group();
   const body = new THREE.Group();
@@ -965,7 +1078,9 @@ function buildAnimal(a) {
   const eyes = [];
   const eyeMat = { roughness: 0.2 };
 
-  if (a.visitor) {
+  if (a.deep) {
+    buildSea(a, g, body, col, light, legs, eyes, eyeMat);
+  } else if (a.visitor) {
     buildBot(a, g, body, col, legs, eyes);
   } else if (a.species === 'bear') {
     body.add(part(0.95, 0.78, 1.15, col, 0, 0.78, 0));
@@ -1240,6 +1355,7 @@ function ensureAgent(a) {
 
 function renderCard(rec) {
   const a = rec.data;
+  if (a.deep) return renderSeaCard(rec);
   const hc = a.hunger >= 7 ? 'var(--rose)' : a.hunger >= 4 ? 'var(--gold)' : 'var(--mint)';
   const addr = a.address.startsWith('MOCK') ? 'test wallet' : `${a.address.slice(0, 4)}…${a.address.slice(-4)}`;
   const html = `
@@ -1269,6 +1385,7 @@ function applyState(state) {
   renderRoadmap(state);
   applyAgents(state);
   applyVisitors(state);
+  applyDeep(state);
   const preview = state.chain.cluster === 'preview';
   const mode = $('#mode');
   const narrow = matchMedia('(max-width: 600px)').matches;
@@ -1767,7 +1884,10 @@ function onEvent(e) {
     return;
   }
   if (e.type === 'daily') { onDaily(e); return; }
+  if (e.type === 'era' && e.id === 'deep') { addFeed(e); banner('🌊', `Day ${e.day} · The Deep`, 'A second world wakes up under the island. Tap Dive to go down.'); $('#dive-btn')?.classList.add('pulse'); return; }
   if (e.type === 'era') { addFeed(e); banner('🗓', `Day ${e.day} · ${e.title}`, e.summary); return; }
+  if (e.type === 'deep') { addFeed({ type: 'log', text: e.text }); return; }
+  if (e.type === 'lift') { const r = agents.get(e.agent); if (r) coinPop(r, e.dir === 'up' ? `Lift ↑ ${e.qty} ${e.item}` : 'Lift ↓'); return; }
   if (e.type === 'arrival') { banner('🛶', `${e.name} the ${e.species} arrives`, `A new ${e.job} moves to Insula with a wallet of their own.`); return; }
   if (e.type === 'world') {
     if (e.kind === 'landmark') banner('🏛', `The ${e.label} is open`, 'Funded and built by the agents themselves.');
@@ -1851,6 +1971,21 @@ function applyTick(msg) {
     rec.vel = moving && dt > 0.05 && dt < 1 ? { x: (x - a.x) / dt, z: (z - a.z) / dt } : null;
     rec.tickAt = now;
     Object.assign(a, { x, z, y, heading, moving: !!moving, task, activity, say: say ?? null });
+  }
+  // The Deep's sea agents (once the Deep is open).
+  if (msg.d && latest.deep) {
+    const byDeep = new Map(latest.deep.agents.map((a) => [a.id, a]));
+    for (const [id, x, z, y, heading, moving, task, activity, say, lift] of msg.d) {
+      const a = byDeep.get(id), rec = agents.get(id);
+      if (!a) continue;
+      if (rec) {
+        const dt = rec.tickAt ? (now - rec.tickAt) / 1000 : 0;
+        rec.vel = moving && dt > 0.05 && dt < 1 ? { x: (x - a.x) / dt, z: (z - a.z) / dt } : null;
+        rec.tickAt = now;
+      }
+      Object.assign(a, { x, z, y, heading, moving: !!moving, task, activity, say: say ?? null, lift: lift ?? null });
+    }
+    applyDeep(latest);
   }
   applyAgents(latest);
 }
@@ -2864,6 +2999,334 @@ if (navHint) {
   setTimeout(() => navHint.classList.add('used'), 45_000);
 }
 
+// ---------- The Deep: the seabed under the island, and the dive down to it ----------
+// A second world about 25 units under the water: voxel seabed, a kelp forest that sways, a coral shelf, a dark
+// trench with glowing vents, light shafts from the surface, drifting marine snow, and the Lift (a column from the
+// end of the pier down to the seabed) that the sea agents ride up to trade. The look follows the camera: as it
+// sinks below the waterline the fog closes in and turns deep blue, the sky goes away and the lights cool.
+const DEEP_COL = new THREE.Color(0x062a42), DEEP_FOG_NEAR = 3, DEEP_FOG_FAR = 62, SURFACE_FROM_BELOW = new THREE.Color(0x2f8fb8);
+const deepView = { built: false, open: false, P: null, y: -24, group: null, kelp: null, kelpBase: [], snow: null, shafts: [], vents: [], cab: null, fish: null, fishBase: [], anim: null, saved: null, inside: false, u: 0 };
+function seabedYc(x, z, P) {
+  let y = deepView.y + Math.sin(x * 0.21) * 0.7 + Math.cos(z * 0.17) * 0.6 + Math.sin((x + z) * 0.09) * 0.9;
+  const t = Math.hypot(x - P.trench.x, z - P.trench.z);
+  y -= 5 * Math.exp(-(t * t) / 60);
+  const r = Math.hypot(x - P.reef.x, z - P.reef.z);
+  y += 3.2 * Math.exp(-(r * r) / 40);
+  return y;
+}
+function buildDeep(view) {
+  const P = view.places;
+  deepView.P = P;
+  deepView.y = view.y;
+  const g = new THREE.Group();
+  deepView.group = g;
+  scene.add(g);
+  const cx = P.lift.x - 8, cz = P.lift.z, R = 36;
+  // Seabed: one voxel column per tile, sand to silt to the trench's black rock.
+  const cols = [];
+  for (let x = Math.floor(cx - R); x <= cx + R; x++) for (let z = Math.floor(cz - R); z <= cz + R; z++) {
+    const d = Math.hypot(x - cx, z - cz);
+    if (d > R + Math.sin(x * 1.7 + z) * 2) continue;
+    cols.push([x, z, Math.round(seabedYc(x, z, P) * 2) / 2]);
+  }
+  const bed = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 6, 1), new THREE.MeshStandardMaterial({ roughness: 0.95 }), cols.length);
+  const m4 = new THREE.Matrix4(), c = new THREE.Color();
+  const sand = new THREE.Color(0xb9a57a), silt = new THREE.Color(0x5f7a72), rock = new THREE.Color(0x1d2a33);
+  cols.forEach(([x, z, y], i) => {
+    m4.makeTranslation(x, y - 3, z);
+    bed.setMatrixAt(i, m4);
+    const depth = clamp01((deepView.y - 1.5 - y) / 4);
+    c.copy(sand).lerp(silt, clamp01(Math.hypot(x - P.lift.x, z - P.lift.z) / 30) * 0.6 + ((x * 7 + z * 13) % 5) * 0.04).lerp(rock, depth);
+    bed.setColorAt(i, c);
+  });
+  bed.receiveShadow = true;
+  g.add(bed);
+  // Kelp: tall swaying stalks of green voxels; some tips glow.
+  const stalks = [];
+  const plant = (cx2, cz2, n, spread, tall) => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+      const x = cx2 + Math.cos(a) * r, z = cz2 + Math.sin(a) * r;
+      stalks.push({ x, z, y: seabedYc(x, z, P), n: Math.round(tall * (0.6 + Math.random() * 0.6)), ph: Math.random() * 6 });
+    }
+  };
+  plant(P.kelp.x, P.kelp.z, 60, 8, 12);
+  plant(P.trench.x, P.trench.z, 18, 6, 9);
+  plant(P.lift.x - 4, P.lift.z + 2, 8, 4, 7);
+  const segs = stalks.reduce((t, s) => t + s.n, 0);
+  const kelp = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.9, 0.14), new THREE.MeshStandardMaterial({ roughness: 0.7, emissive: 0x0c3a14, emissiveIntensity: 0.6 }), segs);
+  let k = 0;
+  for (const s of stalks) for (let j = 0; j < s.n; j++) {
+    c.setHSL(0.27 + Math.random() * 0.06, 0.55, 0.22 + j / s.n * 0.18);
+    if (j === s.n - 1 && Math.random() < 0.3) c.setHex(0x9dffb0);
+    kelp.setColorAt(k++, c);
+  }
+  kelp.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  g.add(kelp);
+  deepView.kelp = kelp;
+  deepView.kelpBase = stalks;
+  // The coral shelf: clusters of branching coral in reef colours, gently glowing at night.
+  const corals = [];
+  for (let i = 0; i < 46; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 8;
+    const x = P.reef.x + Math.cos(a) * r, z = P.reef.z + Math.sin(a) * r;
+    const base = seabedYc(x, z, P);
+    const hue = [0.95, 0.04, 0.08, 0.8, 0.52][i % 5];
+    const n = 2 + Math.floor(Math.random() * 4);
+    for (let j = 0; j < n; j++) corals.push({ x: x + (Math.random() - 0.5) * 0.9, z: z + (Math.random() - 0.5) * 0.9, y: base + 0.3 + j * 0.42, s: 0.5 - j * 0.07, hue });
+  }
+  const coral = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.18), new THREE.MeshStandardMaterial({ roughness: 0.5 }), corals.length);
+  corals.forEach((q, i) => {
+    m4.compose(new THREE.Vector3(q.x, q.y, q.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.random() * 3, (Math.random() - 0.5) * 0.5)), new THREE.Vector3(q.s, 0.5, q.s));
+    coral.setMatrixAt(i, m4);
+    coral.setColorAt(i, c.setHSL(q.hue, 0.9, 0.5));
+  });
+  g.add(coral);
+  // Trench vents: glowing cracks with a light each, and bubbles rising out of them.
+  for (let i = 0; i < 4; i++) {
+    const x = P.trench.x + (i - 1.5) * 2.6, z = P.trench.z + Math.sin(i * 2) * 2;
+    const y = seabedYc(x, z, P) + 0.15;
+    const vent = part(0.7, 0.2, 0.7, 0x331100, x, y, z, { emissive: 0xff7a2a, emissiveIntensity: 2.2 });
+    g.add(vent);
+    const light = new THREE.PointLight(0xff8a3a, 5, 11, 1.8);
+    light.position.set(x, y + 1, z);
+    g.add(light);
+    deepView.vents.push({ x, y, z, light, ph: i });
+  }
+  // The Lift: four posts and cross-braces from the pier's end down to the seabed, a cabin that rides it, and a
+  // little head-frame above the water so you can see it from the island.
+  const top = world.waterLevel + 4.2, bot = seabedYc(P.lift.x, P.lift.z, P);
+  const postMat = { color: 0x8a96a3, metalness: 0.6, roughness: 0.4 };
+  const L = new THREE.Group();
+  L.position.set(P.lift.x, 0, P.lift.z);
+  for (const [x, z] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, top - bot, 0.16), new THREE.MeshStandardMaterial(postMat));
+    post.position.set(x, (top + bot) / 2, z);
+    L.add(post);
+  }
+  for (let y = bot + 1.5; y < top; y += 3) {
+    for (const [x, z, w, d] of [[0, -0.8, 1.7, 0.1], [0, 0.8, 1.7, 0.1], [-0.8, 0, 0.1, 1.7], [0.8, 0, 0.1, 1.7]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), new THREE.MeshStandardMaterial(postMat));
+      b.position.set(x, y, z);
+      L.add(b);
+    }
+  }
+  L.add(part(2.1, 0.3, 2.1, 0x2c3440, 0, top, 0, { metalness: 0.5 }));
+  L.add(part(0.5, 0.5, 0.5, 0xc4d4e0, 0, top + 0.45, 0, { emissive: 0x7fe0ff, emissiveIntensity: 1.6 }));
+  const cab = new THREE.Group();
+  cab.add(part(1.4, 0.14, 1.4, 0xd9a441, 0, 0, 0, { metalness: 0.3 }));
+  cab.add(part(1.4, 0.08, 1.4, 0xd9a441, 0, 2.2, 0, { metalness: 0.3 }));
+  const lamp = part(0.3, 0.3, 0.3, 0xffffff, 0, 2.0, 0, { emissive: 0x9fe8ff, emissiveIntensity: 2 });
+  cab.add(lamp);
+  cab.position.y = bot + 0.2;
+  L.add(cab);
+  deepView.cab = cab;
+  deepView.liftTop = top - 1.6;
+  deepView.liftBot = bot + 0.2;
+  scene.add(L); // the Lift stands in both worlds, so it isn't hidden with the seabed
+  // Light shafts from the surface, swaying slowly.
+  const shaftMat = new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.06, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  for (let i = 0; i < 9; i++) {
+    const h = 30;
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.6 + Math.random(), 2.4 + Math.random() * 2, h, 8, 1, true), shaftMat);
+    const x = cx + (Math.random() - 0.5) * 44, z = cz + (Math.random() - 0.5) * 44;
+    sh.position.set(x, deepView.y + h / 2 - 1, z);
+    sh.rotation.z = (Math.random() - 0.5) * 0.3;
+    g.add(sh);
+    deepView.shafts.push({ m: sh, ph: Math.random() * 6 });
+  }
+  // Marine snow: slow drifting specks (and bubbles up from the vents).
+  const N = 700, arr = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { arr[i * 3] = cx + (Math.random() - 0.5) * 70; arr[i * 3 + 1] = deepView.y + Math.random() * 24; arr[i * 3 + 2] = cz + (Math.random() - 0.5) * 70; }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  deepView.snow = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.22, map: glowTex, color: 0xcff3ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  g.add(deepView.snow);
+  // A school of little fish circling the kelp.
+  const F = 40;
+  deepView.fish = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.14, 0.42), new THREE.MeshStandardMaterial({ color: 0xe8f4ff, metalness: 0.6, roughness: 0.3, emissive: 0x3a6a8a, emissiveIntensity: 0.5 }), F);
+  deepView.fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < F; i++) deepView.fishBase.push({ r: 5 + Math.random() * 4, y: 4 + Math.random() * 4, ph: Math.random() * 6.28, sp: 0.35 + Math.random() * 0.15, o: (Math.random() - 0.5) * 1.5 });
+  g.add(deepView.fish);
+  // Place names down here, like the island's.
+  for (const k2 of ['lift', 'kelp', 'reef', 'trench']) {
+    const p = P[k2];
+    const el = document.createElement('div');
+    el.className = 'tag place deep-place';
+    el.textContent = p.label;
+    $('#bubbles').appendChild(el);
+    const rec = { el, pos: new THREE.Vector3(p.x, seabedYc(p.x, p.z, P) + (k2 === 'kelp' ? 12 : 4.5), p.z), label: p.label, deep: true, maxDist: 70 };
+    el.classList.add('go');
+    el.addEventListener('click', (ev) => { ev.stopPropagation(); diveTo(p.x, p.z); });
+    places.push(rec);
+  }
+  deepView.built = true;
+}
+
+// The Dive button sits with the camera buttons (but isn't one: it moves the camera between the two worlds).
+{
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'dive-btn';
+  b.textContent = 'Dive ↓';
+  b.hidden = true;
+  b.title = 'Dive under the island, to the Deep';
+  b.addEventListener('click', (ev) => { ev.stopPropagation(); dive(!deepView.inside); });
+  $('#cams').insertBefore(b, $('#cams').children[1] || null);
+}
+
+// Fold the Deep's state into the scene: build it once, and keep the sea agents in the agents map.
+function applyDeep(state) {
+  const v = state.deep;
+  const btn = $('#dive-btn');
+  if (!v) { if (btn) btn.hidden = true; return; }
+  const forced = /[?&]deep=1/.test(location.search); // preview the seabed before the era opens
+  deepView.open = v.open;
+  if ((v.open || forced) && !deepView.built && world) buildDeep(v);
+  if (btn) btn.hidden = !(v.open || forced);
+  if (!v.open) return;
+  for (const a of v.agents) {
+    const rec = ensureAgent(a);
+    rec.data = Object.assign(rec.data, a);
+    renderCard(rec);
+  }
+  syncCams(v.agents);
+}
+
+// The dive: the camera sinks straight down through the water to the seabed (and back up again).
+function dive(down, followId) {
+  if (!deepView.built) return;
+  const P = deepView.P;
+  $('#dive-btn')?.classList.remove('pulse');
+  controls.autoRotate = false;
+  if (down) {
+    if (!deepView.inside) deepView.saved = { pos: camera.position.clone(), target: controls.target.clone() };
+    const at = followId && agents.get(followId) ? agents.get(followId).pos : new THREE.Vector3(P.lift.x - 10, seabedYc(P.lift.x - 10, P.lift.z + 4, P) + 1.5, P.lift.z + 4);
+    const tgt = new THREE.Vector3(at.x, at.y + 1.5, at.z);
+    deepView.anim = diveFlight(tgt, tgt.clone().add(followId ? new THREE.Vector3(7, 3.5, 7) : new THREE.Vector3(13, 6, 9)), 4.2, true);
+    if (followId) setTimeout(() => document.querySelector(`#cams [data-cam="${followId}"]`)?.click(), 4300);
+  } else {
+    const s = deepView.saved || { target: new THREE.Vector3(world.places.market.x, 3.5, world.places.market.z), pos: new THREE.Vector3(world.places.market.x + 34, 28, world.places.market.z + 36) };
+    deepView.anim = diveFlight(s.target, s.pos, 3.6, false);
+    document.querySelector('#cams [data-cam="orbit"]')?.click();
+  }
+  deepView.inside = down;
+  const btn = $('#dive-btn');
+  if (btn) btn.textContent = down ? 'Surface ↑' : 'Dive ↓';
+  document.body.classList.toggle('deep', down);
+}
+function diveTo(x, z) {
+  const P = deepView.P;
+  const tgt = new THREE.Vector3(x, seabedYc(x, z, P) + 2, z);
+  deepView.anim = diveFlight(tgt, tgt.clone().add(new THREE.Vector3(9, 5, 10)), 2.2, false);
+}
+// A camera move: straight down over the target first (so you go through the surface), then settle at the view.
+function diveFlight(target, pos, secs, plunge) {
+  const p0 = camera.position.clone(), t0 = controls.target.clone();
+  const mid = plunge ? new THREE.Vector3(target.x + 6, world.waterLevel + 6, target.z + 8) : null;
+  return { p0, t0, target, pos, mid, start: performance.now(), ms: secs * 1000 };
+}
+
+function stepDeep(dt, t) {
+  if (!deepView.built) return;
+  const P = deepView.P;
+  // Camera flight.
+  const an = deepView.anim;
+  if (an) {
+    const k = clamp01((performance.now() - an.start) / an.ms);
+    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    if (an.mid) {
+      // Two legs: over the water above the target, then down through it.
+      if (e < 0.4) { const u = e / 0.4; camera.position.lerpVectors(an.p0, an.mid, u); controls.target.lerpVectors(an.t0, new THREE.Vector3(an.target.x, world.waterLevel, an.target.z), u); }
+      else { const u = (e - 0.4) / 0.6; camera.position.lerpVectors(an.mid, an.pos, u); controls.target.lerpVectors(new THREE.Vector3(an.target.x, world.waterLevel, an.target.z), an.target, u); }
+    } else { camera.position.lerpVectors(an.p0, an.pos, e); controls.target.lerpVectors(an.t0, an.target, e); }
+    camera.lookAt(controls.target);
+    if (k >= 1) deepView.anim = null;
+  }
+  // How far under the water the camera is: 0 above, 1 well below.
+  const u = clamp01((world.waterLevel + 0.9 - camera.position.y) / 5);
+  deepView.u = u;
+  if (u > 0) {
+    scene.fog.color.lerp(DEEP_COL, u);
+    scene.fog.near = lerp(scene.fog.near, DEEP_FOG_NEAR, u);
+    scene.fog.far = lerp(scene.fog.far, DEEP_FOG_FAR, u);
+    hemi.color.lerp(new THREE.Color(0x6fc4ff), u);
+    hemi.groundColor.setHex(0x0b2a3a);
+    hemi.intensity = lerp(hemi.intensity, 1.05, u);
+    sun.intensity *= 1 - u * 0.7;
+    if (waterMat) { waterMat.uniforms.skyCol.value.lerp(SURFACE_FROM_BELOW, u); waterMat.uniforms.night.value = Math.max(waterMat.uniforms.night.value, u * 0.5); }
+  } else hemi.groundColor.setHex(0x6b7f4a);
+  const under = u > 0.5;
+  sky.visible = stars.visible = !under;
+  for (const cl of clouds) cl.visible = !under;
+  if (fireflies.points) fireflies.points.visible = !under;
+  scene.background = under ? scene.fog.color : null;
+  controls.minDistance = under ? 4 : 7;
+  if (waterMat) waterMat.side = u > 0 ? THREE.DoubleSide : THREE.FrontSide;
+  deepView.group.visible = u > 0 || !!deepView.anim || camera.position.y < world.waterLevel + 8; // above the water it can't be seen anyway
+  for (const p of places) if (p.el) p.el.classList.toggle('below', !!p.deep !== under);
+  // Name tags and speech: only for whoever is on the same side of the waterline as the camera.
+  for (const rec of agents.values()) {
+    const hide = (rec.pos.y < world.waterLevel - 2) !== under;
+    rec.tag.classList.toggle('below', hide);
+    rec.bubble.classList.toggle('below', hide);
+  }
+  for (const a of latest?.deep?.agents || []) { const l = agents.get(a.id)?.group.userData.lure; if (l) l.glow.visible = under; } // lights cost every pixel: only where seen
+  if (!deepView.group.visible) return;
+  // Kelp sway.
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e3 = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  let i = 0;
+  for (const s of deepView.kelpBase) {
+    let x = s.x, y = s.y + 0.45, z = s.z;
+    for (let j = 0; j < s.n; j++) {
+      const bend = Math.sin(t * 0.7 + s.ph + j * 0.35) * 0.09 * (j + 1) / s.n;
+      e3.set(bend * 2.2, s.ph, bend * 3);
+      q.setFromEuler(e3);
+      m4.compose(v.set(x, y, z), q, one);
+      deepView.kelp.setMatrixAt(i++, m4);
+      x += Math.sin(bend * 3) * 0.85; z += Math.sin(bend * 2.2) * 0.4; y += 0.85;
+    }
+  }
+  deepView.kelp.instanceMatrix.needsUpdate = true;
+  // Fish school.
+  deepView.fishBase.forEach((f, k2) => {
+    const a = t * f.sp + f.ph;
+    const x = P.kelp.x + Math.cos(a) * f.r + f.o, z = P.kelp.z + Math.sin(a) * f.r, y = seabedYc(P.kelp.x, P.kelp.z, P) + f.y + Math.sin(a * 3) * 0.4;
+    q.setFromEuler(e3.set(0, -a, 0));
+    m4.compose(v.set(x, y, z), q, one);
+    deepView.fish.setMatrixAt(k2, m4);
+  });
+  deepView.fish.instanceMatrix.needsUpdate = true;
+  // Snow drifts down and wraps.
+  const arr = deepView.snow.geometry.attributes.position.array;
+  for (let k2 = 0; k2 < arr.length; k2 += 3) {
+    arr[k2 + 1] -= dt * 0.25;
+    arr[k2] += Math.sin(t * 0.3 + k2) * dt * 0.1;
+    if (arr[k2 + 1] < deepView.y - 2) arr[k2 + 1] = deepView.y + 22;
+  }
+  deepView.snow.geometry.attributes.position.needsUpdate = true;
+  for (const s of deepView.shafts) { s.m.material.opacity = 0.012 + (1 - nightness) * 0.022; s.m.rotation.x = Math.sin(t * 0.2 + s.ph) * 0.06; }
+  for (const vnt of deepView.vents) {
+    vnt.light.intensity = 4 + Math.sin(t * 3 + vnt.ph * 2) * 1.5;
+    if (Math.random() < dt * 3) burst(new THREE.Vector3(vnt.x, vnt.y + 0.3, vnt.z), 0xbfefff, 1, 0.6, 3.5, 2.2, 0.8);
+  }
+  // The Lift's cabin follows whoever is riding it; otherwise it waits at the bottom.
+  const rider = (latest?.deep?.agents || []).find((a) => a.lift);
+  const rr = rider && agents.get(rider.id);
+  const goal = rr ? rr.pos.y - 1.1 : deepView.liftBot;
+  deepView.cab.position.y = lerp(deepView.cab.position.y, Math.max(deepView.liftBot, Math.min(deepView.liftTop, goal)), Math.min(1, dt * 4));
+  // Sea agents: wings flap, lures pulse, a slow sway even when still.
+  for (const a of latest?.deep?.agents || []) {
+    const rec = agents.get(a.id);
+    if (!rec) continue;
+    const ud = rec.group.userData;
+    if (ud.wings) for (const w of ud.wings) w.g.rotation.z = w.side * Math.sin(t * (a.moving ? 3.2 : 1.4)) * 0.45;
+    if (ud.lure) { const p2 = 0.75 + Math.sin(t * 2.4) * 0.25; ud.lure.glow.intensity = 6 * p2; ud.lure.bulb.material.emissiveIntensity = 2.6 * p2; }
+    ud.body.position.y += Math.sin(t * 1.6 + rec.pos.x) * 0.12;
+    if (ud.legs && !a.moving && a.species === 'octopus') ud.legs.forEach((leg, k2) => (leg.rotation.x = Math.sin(t * 1.8 + k2) * 0.18));
+  }
+}
+
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
@@ -3051,7 +3514,8 @@ function frame() {
     controls.target.lerp(tmp.copy(rec.pos).setY(rec.pos.y + 1.2), Math.min(1, dt * 3));
     camera.position.lerp(rec.pos.clone().add(new THREE.Vector3(8, 6.5, 8)), Math.min(1, dt * 1.5));
   }
-  if (!film && !walk.on) controls.update();
+  if (!film && !walk.on && !deepView.anim) controls.update();
+  stepDeep(dt, t);
   composer.render();
   requestAnimationFrame(frame);
 }

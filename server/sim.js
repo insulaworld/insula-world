@@ -15,6 +15,7 @@ import * as brain from './brain.js';
 import { Election } from './election.js';
 import { Council } from './council.js';
 import { Civics } from './civics.js';
+import { Deep } from './deep.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -287,6 +288,7 @@ export class Sim {
     this.election = new Election(this, saved?.election);
     this.council = new Council(this, saved?.council);
     this.civics = new Civics(this, saved?.civics);
+    this.deep = new Deep(this, saved?.deep); // the seabed under the island (opens with the deep era)
     this.lanternsAt = saved?.lanternsAt || null;
     this.shippedAt = Date.now();
     this.savedVisitors = saved?.visitors || null; // Open Borders: outside agents (see visitors.js)
@@ -569,6 +571,7 @@ export class Sim {
       if (n.buildings && this.builtCount() < n.buildings) continue;
       if (n.project && !this.projectDone(n.project)) continue;
       if (n.vote && !this.council.closed(n.vote)) continue;
+      if (n.sea && !this.deep?.ready()) continue; // the Deep waits until every sea agent has a wallet
       this.#unlock(era);
     }
   }
@@ -588,6 +591,7 @@ export class Sim {
       if (voted.includes(p)) this.log(`The ${PROJECTS[p].label} is open for funding: ${PROJECTS[p].perk}.`);
     }
     if (u.vote) this.council.open(u.vote, u.voteDays || 1);
+    if (u.deep) this.deep.openDeep().catch((e) => console.error('[deep]', e.message));
     if (u.deeds) this.civics.issueAll().catch((e) => console.error('[deeds]', e.message));
     if (u.lanterns) {
       this.lanternsAt = Date.now(); // pages opened in the next hour still get the lanterns
@@ -639,7 +643,7 @@ export class Sim {
       credit: this.credit, nextId: this.nextId, unlocked: [...this.unlocked], projects: this.projects, festivalAt: this.festivalAt || null,
       lastTaxDay: this.lastTaxDay, stats: this.stats, takenPlots: [...this.takenPlots], shipped: this.shipped, decisionSeq: this.decisionSeq,
       election: this.election.save(),
-      council: this.council.save(), civics: this.civics.save(), lanternsAt: this.lanternsAt,
+      council: this.council.save(), civics: this.civics.save(), lanternsAt: this.lanternsAt, deep: this.deep?.save(),
       agents: Object.values(this.agents).map((a) => a.save()),
       history: this.history.slice(-80), thoughts: this.thoughts.slice(-80), news: this.news, daily: this.daily.save(),
       mockBalances: this.chain.mode === 'mock' ? this.chain.balances : undefined,
@@ -684,6 +688,7 @@ export class Sim {
       },
       election: this.election.view(),
       visitors: this.visitors ? this.visitors.view() : [],
+      deep: this.deep?.view() || null,
     };
   }
 
@@ -997,7 +1002,7 @@ export class Sim {
     const items = this.itemsOpen();
     const coins = this.chain.balance(agent.id);
     for (const item of items) {
-      if (RESOURCES[item].crafted) continue; // made, not gathered (see craft below)
+      if (RESOURCES[item].crafted || RESOURCES[item].deep) continue; // made, or only found in the Deep (bought at the Lift)
       if (this.#weatherClosed(item)) continue; // e.g. no fishing in the storm
       // No room to carry more (and not starving for food): a trip would gather nothing, so don't offer it.
       if (agent.inv[item] >= this.#workGoal(agent, item) && !(FOOD[item] && agent.hunger >= 8)) continue;
@@ -1034,7 +1039,7 @@ export class Sim {
       // A shipment has to be worth at least MIN_SHIP coins: each one is a real transfer that costs gas.
       if (agent.inv[item] > 0 && agent.inv[item] * this.mainlandPrice(item) >= MIN_SHIP && this.mainlandPrice(item) >= PRICES[item].fair * EXPORT_FLOOR) opts.push({ id: `export:${item}`, action: 'export', item, maxQty: agent.inv[item], label: `ship ${item} to the mainland at ${this.mainlandPrice(item)} each (price drops as more is shipped)` });
       const ip = this.importPrice(item);
-      if (coins >= ip * 2) opts.push({ id: `import:${item}`, action: 'import', item, maxQty: Math.min(20, Math.floor((coins - 50) / ip)), label: `buy ${item} from the mainland at ${ip} each (always in stock, but pricey)` });
+      if (coins >= ip * 2 && !RESOURCES[item].deep) opts.push({ id: `import:${item}`, action: 'import', item, maxQty: Math.min(20, Math.floor((coins - 50) / ip)), label: `buy ${item} from the mainland at ${ip} each (always in stock, but pricey)` });
     }
 
     // Lending: borrow from any banker who isn't you

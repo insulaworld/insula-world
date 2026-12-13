@@ -995,3 +995,14 @@ button.vote-why { font: 500 11.5px var(--body); border: 0; background: rgba(255,
 #nav-hint.used { opacity: 0; }
 @media (max-width: 900px) { #nav-hint { display: none; } }
 body.film #nav-hint { display: none; }
+
+/* The Deep */
+#cams #dive-btn { color: #7fe0ff; }
+#cams #dive-btn:hover { color: #fff; }
+#cams #dive-btn[hidden] { display: none; }
+#cams #dive-btn.pulse { animation: divePulse 1.6s ease-in-out infinite; }
+@keyframes divePulse { 50% { background: rgba(127, 224, 255, 0.22); color: #fff; } }
+.tag.below, .bubble.below, .tag.place.below { display: none !important; }
+.tag.place.deep-place { color: #bfefff; border-color: rgba(127, 224, 255, 0.35); }
+.card.sea { border-color: rgba(127, 224, 255, 0.28); }
+.card.sea .bal { color: #9fe8ff; }

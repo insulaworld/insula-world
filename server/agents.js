@@ -13,12 +13,16 @@ export const RESOURCES = {
   // The first crafted good: made in a level-3 workshop from wood and ore, never gathered. A gatherer carrying a
   // tool works faster (TOOL_BOOST), and tools wear out.
   tools: { crafted: true, verb: 'crafting tools', unlockedBy: 'toolsmith' },
+  // The Deep (under the island): only the sea agents can gather these. They come up the Lift and are sold to the
+  // animals for coins, on-chain. Kelp is food; coral is a luxury the mainland pays well for.
+  kelp: { deep: true, verb: 'cutting kelp', base: 3400, unlockedBy: 'deep' },
+  coral: { deep: true, verb: 'cutting coral', base: 9000, unlockedBy: 'deep' },
 };
 export const TOOL = { wood: 2, ore: 1, craftMs: 9000, boost: 1.3, wear: 0.25 }; // wear: chance a tool breaks per work trip
 export const ITEMS = Object.keys(RESOURCES);
 
 // Food: how much hunger one unit removes.
-export const FOOD = { fish: 3, grain: 2, fruit: 3 }; // pearls and tools are not food
+export const FOOD = { fish: 3, grain: 2, fruit: 3, kelp: 2 }; // pearls, tools and coral are not food
 export const FISH_FILLS = FOOD.fish;
 
 // What agents know about fair value. Actual prices are whatever they agree on.
@@ -30,10 +34,12 @@ export const PRICES = {
   fruit: { fair: 13, min: 5, max: 28 },
   pearls: { fair: 60, min: 25, max: 130 },
   tools: { fair: 48, min: 20, max: 95 },
+  kelp: { fair: 10, min: 4, max: 22 },
+  coral: { fair: 44, min: 18, max: 90 },
 };
 
 // The mainland (paid by the central bank) buys anything, but below fair value.
-export const MAINLAND = { ore: 18, fish: 7, wood: 6, grain: 5, fruit: 8, pearls: 52, tools: 34 };
+export const MAINLAND = { ore: 18, fish: 7, wood: 6, grain: 5, fruit: 8, pearls: 52, tools: 34, kelp: 6, coral: 36 };
 // No fire sales: when shipping has pushed the mainland's price under this share of fair value, the animals hold
 // their goods instead of dumping them (and value them at no less than this). A full pack (CARRY) of an item they
 // can't sell stops them gathering more of it, so a glut corrects itself instead of crashing the price.
@@ -43,7 +49,7 @@ export const CARRY = 8; // most of one item an agent gathers in one trip
 
 // Fruit picking follows farming (a good farmer is a fair picker) unless an agent says otherwise.
 // Pearl diving follows fishing. Tools have no skill: they are crafted, not gathered.
-const S = (ore, fish, wood, grain = 0.6, fruit = +(grain * 0.8).toFixed(2)) => ({ ore, fish, wood, grain, fruit, pearls: +(fish * 0.8).toFixed(2), tools: 0 });
+const S = (ore, fish, wood, grain = 0.6, fruit = +(grain * 0.8).toFixed(2)) => ({ ore, fish, wood, grain, fruit, pearls: +(fish * 0.8).toFixed(2), tools: 0, kelp: 0, coral: 0 });
 
 // `arrives`: the timeline milestone (see eras.js) that brings an agent to the island. No `arrives` = founder.
 export const AGENT_DEFS = [
@@ -127,6 +133,34 @@ export const AGENT_DEFS = [
     haggle: 0.7,
   },
 ];
+
+// ---------- The Deep: the sea agents under the island ----------
+// They live on the seabed, not on the island: their own small world (server/deep.js), their own rule-based loop
+// (no LLM), and their own wallets on Robinhood. Below, they barter; up the Lift, every sale is a real payment.
+export const SEA_DEFS = [
+  {
+    id: 'oona', name: 'Oona', species: 'octopus', job: 'coral cutter', color: '#C8557A', accent: '#F6C1D0', startCoins: 300,
+    skills: { kelp: 0.9, coral: 1.6 },
+    wants: { fruit: 1, tools: 1 },
+    personality: 'Oona is a careful, eight-armed octopus who cuts coral on the reef shelf. Patient, precise, and proud of every piece she brings up.',
+    lines: ['Eight arms, one good piece of coral.', 'The reef grows back if you cut it kindly.', 'Up the Lift with the best of it.', 'Fruit! I have never tasted fruit.'],
+  },
+  {
+    id: 'gil', name: 'Gil', species: 'anglerfish', job: 'kelp forager', color: '#3E4A63', accent: '#FFE27A', startCoins: 300,
+    skills: { kelp: 1.7, coral: 0.6 },
+    wants: { fruit: 2 },
+    personality: 'Gil is a gruff anglerfish who forages kelp in the dark trench by the light of his own lantern. Says little, eats a lot.',
+    lines: ['Dark down here. I bring my own light.', 'Kelp. More kelp.', 'They eat it up top now? Good.', 'Hm. Fair price.'],
+  },
+  {
+    id: 'mara', name: 'Mara', species: 'manta', job: 'Lift keeper', role: 'lift', color: '#2F6E8E', accent: '#E9F3F7', startCoins: 300,
+    skills: { kelp: 1.0, coral: 1.0 },
+    wants: { tools: 1 },
+    personality: 'Mara is a calm manta ray who runs the Lift between the seabed and the dock. Knows every price on both floors of the world.',
+    lines: ['Going up.', 'Mind the pressure.', 'The island pays in coins; the reef pays in time.', 'Two worlds, one Lift.'],
+  },
+];
+export const SEA_IDS = SEA_DEFS.map((a) => a.id);
 
 export const START_COINS = Object.fromEntries(AGENT_DEFS.map((a) => [a.id, a.startCoins ?? (a.arrives ? 800 : 1000)]));
 export const FOUNDERS = AGENT_DEFS.filter((a) => !a.arrives).map((a) => a.id);

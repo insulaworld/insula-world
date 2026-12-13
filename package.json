@@ -10,7 +10,8 @@
     "mock": "node server/index.js --mock",
     "fast": "node server/index.js --mock --fast",
     "preview": "esbuild demo/entry.js --bundle --minify --format=iife --define:process.env={} --outfile=demo/bundle.js",
-    "secrets": "node server/secrets.js"
+    "secrets": "node server/secrets.js",
+    "deep-wallets": "node server/deep-wallets.js"
   },
   "keywords": [],
   "author": "",

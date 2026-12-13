@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ITEMS = new Set(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools']);
+const ITEMS = new Set(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools', 'kelp', 'coral']);
 const blank = () => ({ trades: 0, volume: 0, noDeals: 0, contracts: 0, contractVolume: 0, loans: 0, loanVolume: 0, repaid: 0, defaults: 0, thefts: 0, caught: 0, last: 0 });
 
 export class Relations {

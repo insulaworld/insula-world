@@ -602,7 +602,7 @@ export class Visitors {
 
   async buy(vid, { item, qty, say } = {}, auth) {
     const v = await this.#begin(vid, { auth });
-    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item)) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().join(', ')}.`);
+    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item) || RESOURCES[item].deep) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().filter((i) => !RESOURCES[i].deep).join(', ')}. (The mainland doesn't sell kelp or coral; they come up the Lift from the Deep.)`);
     if (!intIn(qty, 1, RULES.maxLot)) fail('bad_request', `qty must be a whole number from 1 to ${RULES.maxLot}.`);
     if (v.inv[item] + qty > RULES.maxHold) fail('too_much', `You can hold at most ${RULES.maxHold} ${item}.`);
     const price = this.sim.importPrice(item), total = qty * price, fee = this.feeOf(total);
@@ -674,7 +674,7 @@ export class Visitors {
 
   async gather(vid, { item, say } = {}) {
     const v = await this.#begin(vid, { busy: true });
-    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item) || RESOURCES[item].crafted) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().filter((i) => !RESOURCES[i].crafted).join(', ')}.`);
+    if (!ITEMS.includes(item) || !this.sim.itemsOpen().includes(item) || RESOURCES[item].crafted || RESOURCES[item].deep) fail('bad_request', `item must be one of: ${this.sim.itemsOpen().filter((i) => !RESOURCES[i].crafted && !RESOURCES[i].deep).join(', ')}. (Kelp and coral come only from the Deep, up the Lift.)`);
     const n = Math.min(CARRY, RULES.maxHold - v.inv[item]);
     if (n <= 0) fail('too_much', `You can hold at most ${RULES.maxHold} ${item}.`);
     const per = RESOURCES[item].base;

@@ -172,6 +172,12 @@ export const ERAS = [
     unlock: { houseLevel: 4 },
   },
   {
+    id: 'deep', day: 46, title: 'The Deep',
+    summary: 'Under the island, a seabed wakes up. Three sea agents (Oona, Gil and Mara) cut kelp and coral below and ride the Lift up to sell it to the animals, paid on-chain. Kelp is food; coral ships to the mainland.',
+    needs: { sea: true },
+    unlock: { deep: true },
+  },
+  {
     id: 'winter', day: 48, title: 'Winter',
     summary: 'A week of winter: fishing, farming, picking and diving all slow down and the Orchard barely grows. Savings, loans and stockpiles get their first real test.',
     unlock: { weather: { kind: 'winter', days: 7 } },

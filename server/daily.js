@@ -51,7 +51,7 @@ export class Reporter {
     return { editions: this.editions, acc: this.acc };
   }
 
-  name(id) { return this.sim.agents[id]?.name || (id === 'bank' ? 'the bank' : id); }
+  name(id) { return this.sim.agents[id]?.name || this.sim.deep?.agents?.[id]?.name || (id === 'bank' ? 'the bank' : id); }
 
   observe(e) {
     if (e.type === 'daily') return;
