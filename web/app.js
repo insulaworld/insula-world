@@ -3252,16 +3252,18 @@ function stepDeep(dt, t) {
     scene.fog.far = lerp(scene.fog.far, DEEP_FOG_FAR, u);
     hemi.color.lerp(new THREE.Color(0x6fc4ff), u);
     hemi.groundColor.setHex(0x0b2a3a);
-    hemi.intensity = lerp(hemi.intensity, 1.05, u);
+    hemi.intensity = lerp(hemi.intensity, 1.05 * (1 - nightness * 0.75), u); // the deep goes dark at night (the lures and vents carry it)
     sun.intensity *= 1 - u * 0.7;
     if (waterMat) { waterMat.uniforms.skyCol.value.lerp(SURFACE_FROM_BELOW, u); waterMat.uniforms.night.value = Math.max(waterMat.uniforms.night.value, u * 0.5); }
   } else hemi.groundColor.setHex(0x6b7f4a);
   const under = u > 0.5;
   sky.visible = stars.visible = !under;
+  if (under) rain.lines.visible = false; // no rain falling through the sea
   for (const cl of clouds) cl.visible = !under;
   if (fireflies.points) fireflies.points.visible = !under;
   scene.background = under ? scene.fog.color : null;
   controls.minDistance = under ? 4 : 7;
+  controls.maxPolarAngle = Math.PI * (under ? 0.9 : 0.47); // under the water you can look up at the island
   if (waterMat) waterMat.side = u > 0 ? THREE.DoubleSide : THREE.FrontSide;
   deepView.group.visible = u > 0 || !!deepView.anim || camera.position.y < world.waterLevel + 8; // above the water it can't be seen anyway
   for (const p of places) if (p.el) p.el.classList.toggle('below', !!p.deep !== under);
