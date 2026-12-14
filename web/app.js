@@ -2606,7 +2606,7 @@ function renderRoadmap(state) {
   const vote = (state.council || []).find((v) => v.open);
   const voteHtml = vote ? `<div class="rm-vote"><b>The council is voting</b>${vote.options.map((o) => `${PROJECT_LABEL[o] || o} ${vote.ballots.filter((b) => b.for === o).length}`).join(' · ')}</div>` : '';
   const nextHtml = (next
-    ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s ready' : 'waiting on the economy'}</b>${next.title}: ${next.summary}${bar}`
+    ? `<b>Next · day ${next.day + 1}${next.after ? '+' : ''} · ${next.at && Date.parse(next.at) > Date.now() ? `opens ${new Date(next.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : next.day > now ? until(next.day - now, state.dayMs) : next.after ? 'once it\'s ready' : 'waiting on the economy'}</b>${next.title}: ${next.summary}${bar}`
     : '<b>The city stands</b>Two months told. The economy keeps running on its own.') + voteHtml;
   // Two tabs: this month's story (with a progress bar on every unlock the economy still has to earn), and
   // month one's, kept short and out of the way.

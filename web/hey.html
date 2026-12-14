@@ -222,11 +222,13 @@ function watch(hash) {
   const topic = RESP.getEvent('ValidationResponse').topicHash;
   const tick = async () => {
     try {
-      const logs = await logsBack({ address: VALIDATION, topics: [topic, null, null, hash] }, 2);
-      if (logs.length) {
-        const ev = RESP.parseLog(logs.at(-1)).args;
-        const link = /^https?:/.test(ev.responseURI || '') ? ` · <a target="_blank" href="${ev.responseURI}">what Hey counted ↗</a>` : '';
-        $('answer').innerHTML = `<div class="big" style="color:${Number(ev.response) >= 50 ? 'var(--mint)' : 'var(--rose)'}">${ev.response}</div>Hey's validator answered on-chain${ev.tag ? ` (tag “${ev.tag}”)` : ''}${link} · <a target="_blank" href="${CHAIN.explorer}/tx/${logs.at(-1).transactionHash}">tx ↗</a>`;
+      // The island's server already watches the registry for Hey's answers, so ask it (one small request)
+      // instead of searching millions of blocks from the browser.
+      const v = await fetch('/api/validation', { cache: 'no-store' }).then((r) => r.json());
+      const hit = (v.validations || []).find((x) => String(x.requestHash).toLowerCase() === String(hash).toLowerCase());
+      if (hit) {
+        const link = /^https?:/.test(hit.responseURI || '') ? ` · <a target="_blank" href="${hit.responseURI}">what Hey counted ↗</a>` : '';
+        $('answer').innerHTML = `<div class="big" style="color:${Number(hit.response) >= 50 ? 'var(--mint)' : 'var(--rose)'}">${hit.response}</div>Hey's validator answered on-chain${hit.tag ? ` (tag “${hit.tag}”)` : ''}${link}${hit.tx ? ` · <a target="_blank" href="${CHAIN.explorer}/tx/${hit.tx}">tx ↗</a>` : ''}`;
         return;
       }
       $('answer').textContent = 'Request is on-chain. Waiting for Hey to answer…';

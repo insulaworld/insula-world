@@ -571,6 +571,7 @@ export class Sim {
       if (n.buildings && this.builtCount() < n.buildings) continue;
       if (n.project && !this.projectDone(n.project)) continue;
       if (n.vote && !this.council.closed(n.vote)) continue;
+      if (n.at && Date.now() < Date.parse(n.at)) continue; // opens at a set time on its day
       if (n.sea && !this.deep?.ready()) continue; // the Deep waits until every sea agent has a wallet
       this.#unlock(era);
     }
@@ -677,7 +678,7 @@ export class Sim {
       orchard: { fruit: Math.floor(this.orchard.fruit), max: this.orchardMax() },
       weather: this.weatherNow() ? { kind: this.weather.kind, until: this.weather.until } : null,
       items: this.itemsOpen(),
-      eras: ERAS.map((e) => ({ id: e.id, day: e.day, title: e.title, summary: e.summary, unlocked: this.unlocked.has(e.id), after: e.needs?.project || e.needs?.vote || null, progress: this.unlocked.has(e.id) ? null : this.#eraProgress(e) })),
+      eras: ERAS.map((e) => ({ id: e.id, day: e.day, title: e.title, summary: e.summary, unlocked: this.unlocked.has(e.id), after: e.needs?.project || e.needs?.vote || null, at: e.needs?.at || null, progress: this.unlocked.has(e.id) ? null : this.#eraProgress(e) })),
       economy: {
         loanBook: Math.round(this.loans.filter((l) => l.status === 'open').reduce((t, l) => t + l.owed, 0)),
         defaults: this.loans.filter((l) => l.status === 'defaulted').length,

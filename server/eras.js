@@ -166,16 +166,16 @@ export const ERAS = [
     unlock: { voteProject: { vote: 'v1', pick: 'winner' } },
   },
   {
+    id: 'deep', day: 44, title: 'The Deep',
+    summary: 'Under the island, a seabed wakes up. Three sea agents (Oona, Gil and Mara) cut kelp and coral below and ride the Lift up to sell it to the animals, paid on-chain. Kelp is food; coral ships to the mainland.',
+    needs: { sea: true, at: '2026-12-14T20:00:00Z' }, // Monday Dec 14, 3 PM ET
+    unlock: { deep: true },
+  },
+  {
     id: 'stories', day: 46, title: 'Third stories',
     summary: 'Houses can be raised to level 4.',
     needs: { buildings: 22 },
     unlock: { houseLevel: 4 },
-  },
-  {
-    id: 'deep', day: 46, title: 'The Deep',
-    summary: 'Under the island, a seabed wakes up. Three sea agents (Oona, Gil and Mara) cut kelp and coral below and ride the Lift up to sell it to the animals, paid on-chain. Kelp is food; coral ships to the mainland.',
-    needs: { sea: true },
-    unlock: { deep: true },
   },
   {
     id: 'winter', day: 48, title: 'Winter',
