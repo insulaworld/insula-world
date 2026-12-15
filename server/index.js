@@ -434,6 +434,7 @@ app.get('/api/borders', (_req, res) => {
 });
 app.get('/borders', (_req, res) => res.sendFile(path.resolve('web/borders.html')));
 app.get(['/week', '/report'], (_req, res) => res.sendFile(path.resolve('web/week.html'))); // State of the Island, the weekly report
+app.get(['/hub', '/worlds'], (_req, res) => res.sendFile(path.resolve('web/hub.html'))); // the hub: every Insula world in one space
 // Agent passports: one shareable page per agent (animal or visitor) with its identity, reputation, credit,
 // bond and recent on-chain deals, each linked to the chain.
 app.get('/api/passport', (_req, res) => { res.set('Access-Control-Allow-Origin', '*'); res.json({ agents: passports.list() }); });

@@ -3185,6 +3185,8 @@ function applyDeep(state) {
   if ((v.open || forced) && !deepView.built && world) buildDeep(v);
   if (btn) btn.hidden = !(v.open || forced);
   if (!v.open) return;
+  // Arriving from the hub's Dive button (/?dive): go straight down once the seabed is built.
+  if (!deepView.autoDived && /[?&]dive/.test(location.search) && deepView.built) { deepView.autoDived = true; setTimeout(() => dive(true), 1200); }
   for (const a of v.agents) {
     const rec = ensureAgent(a);
     rec.data = Object.assign(rec.data, a);
