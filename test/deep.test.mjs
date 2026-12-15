@@ -51,6 +51,22 @@ test('the Deep era waits for the sea wallets, then opens with three sea agents a
   assert.ok(!opts.some((o) => o.action === 'import' && RESOURCES[o.item].deep), 'no importing it either');
 });
 
+test('specialists barter below: a coral cutter low on kelp swaps coral for Gil\'s kelp, with no payment', async () => {
+  const chain = mkChain(true);
+  const sim = new Sim(world, chain, {});
+  await sim.deep.openDeep();
+  const { oona, gil, mara } = sim.deep.agents;
+  oona.inv.kelp = 2; oona.inv.coral = 5; gil.inv.kelp = 16; gil.inv.coral = 0; mara.inv.kelp = 4;
+  const pays = chain.payments.length;
+  assert.equal(await sim.deep.barterOnce('oona'), true);
+  assert.deepEqual([oona.inv.kelp, oona.inv.coral, gil.inv.kelp, gil.inv.coral], [6, 4, 12, 1]);
+  assert.equal(sim.deep.stats.barters, 1);
+  assert.equal(chain.payments.length, pays, 'barter moves no coins');
+  assert.equal(await sim.deep.barterOnce('oona'), false, 'one barter per agent per gap');
+  gil.inv.kelp = 5; mara.lastBarter = 0; mara.inv.coral = 2; mara.inv.kelp = 1;
+  assert.equal(await sim.deep.barterOnce('mara'), false, 'nobody has kelp to spare');
+});
+
 test('a Lift trip sells to an animal on-chain, buys fruit to take down, and saves', async () => {
   const chain = mkChain(true);
   const sim = new Sim(world, chain, {});

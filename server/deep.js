@@ -17,6 +17,7 @@ const DEF = Object.fromEntries(SEA_DEFS.map((d) => [d.id, d]));
 const LOT = { kelp: 6, coral: 2 };
 const KEEP_KELP = 3;           // a sea agent keeps this much kelp to eat
 const BARTER_KELP_PER_CORAL = 4;
+const BARTER_GAP_MS = 45_000;    // at most one barter per agent every 45 s
 const SCALE = Number(process.env.DEEP_TIME_SCALE || 1); // tests run the Deep's clock faster
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms * SCALE));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -170,7 +171,11 @@ export class Deep {
     if (await this.#barter(a)) return;
 
     // Work: whatever this agent is better at, unless the pack is full or the reef is bare.
-    const pick = ['kelp', 'coral'].filter((i) => a.inv[i] < CARRY * 2 && !(i === 'coral' && this.reef < 3))
+    // Each agent sticks to the work it is good at (Gil kelp, Oona coral, Mara both) and gets the rest by barter.
+    // Only an agent about to run out of food cuts kelp outside its trade.
+    const best = Math.max(a.def.skills.kelp, a.def.skills.coral);
+    const pick = ['kelp', 'coral'].filter((i) => a.def.skills[i] >= best * 0.8 || (i === 'kelp' && a.inv.kelp < KEEP_KELP))
+      .filter((i) => a.inv[i] < CARRY * 2 && !(i === 'coral' && this.reef < 3))
       .sort((x, y) => (a.def.skills[y] * PRICES[y].fair) / (y === 'kelp' && a.inv.kelp < KEEP_KELP ? 0.3 : 1) - (a.def.skills[x] * PRICES[x].fair) / (x === 'kelp' && a.inv.kelp < KEEP_KELP ? 0.3 : 1))[0];
     if (!pick) { await this.#swim(a, this.P.homes[a.id] || this.P.lift, 'resting at home'); a.task = 'resting'; await sleep(15_000); return; }
     const where = pick === 'kelp' ? (a.id === 'gil' ? this.P.trench : this.P.kelp) : this.P.reef;
@@ -195,12 +200,16 @@ export class Deep {
   }
 
   // Below, the sea agents trade kelp for coral among themselves: barter, no coins, no gas.
+  // An agent running low on kelp swaps one coral for kelp with whoever has kelp to spare (usually Gil).
   async #barter(a) {
-    if (a.inv.kelp >= KEEP_KELP || a.inv.coral < 1) return false;
-    const b = Object.values(this.agents).find((o) => o !== a && !o.lift && o.inv.kelp >= KEEP_KELP + BARTER_KELP_PER_CORAL);
+    if (a.inv.kelp >= KEEP_KELP + BARTER_KELP_PER_CORAL || a.inv.coral < 1) return false;
+    if (Date.now() - (a.lastBarter || 0) < BARTER_GAP_MS * SCALE) return false;
+    const spare = (o) => o.inv.kelp >= KEEP_KELP + BARTER_KELP_PER_CORAL * 2;
+    const b = Object.values(this.agents).filter((o) => o !== a && !o.lift && spare(o)).sort((x, y) => y.inv.kelp - x.inv.kelp)[0];
     if (!b) return false;
+    a.lastBarter = Date.now();
     await this.#swim(a, b, `swimming over to ${b.name}`);
-    if (b.inv.kelp < KEEP_KELP + BARTER_KELP_PER_CORAL || a.inv.coral < 1) return false;
+    if (b.lift || !spare(b) || a.inv.coral < 1) return false;
     a.inv.coral--; b.inv.coral++;
     b.inv.kelp -= BARTER_KELP_PER_CORAL; a.inv.kelp += BARTER_KELP_PER_CORAL;
     a.stats.barters++; this.stats.barters++;
@@ -349,4 +358,5 @@ export class Deep {
 
   // For tests: one full Lift trip for a sea agent with these goods.
   liftTrip(id, goods) { return this.#ride(this.agents[id], goods); }
+  barterOnce(id) { return this.#barter(this.agents[id]); }
 }
