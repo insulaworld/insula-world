@@ -76,6 +76,10 @@
 
   footer { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; border-top: 1px solid #ffffff14; background: #03050acc; }
   footer .row { padding: 13px 36px; display: flex; flex-wrap: wrap; gap: 8px 28px; font: 400 12px 'JetBrains Mono', monospace; color: #7c8894; }
+  nav a.x { font-size: 16px; }
+  footer .f-links { display: inline-flex; gap: 18px; }
+  footer .f-links a { color: #c9d3dc; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #ffffff40; }
+  footer .f-links a:hover { color: #fff; }
   footer .live::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ccff00; margin-right: 8px; vertical-align: 1px; box-shadow: 0 0 8px #ccff00; }
   #latest { color: #a9b4bf; }
 
@@ -131,6 +135,8 @@
       <a href="/week">This week</a>
       <a href="/borders">Open Borders</a>
       <a href="https://github.com/insulaworld/insula-world" target="_blank" rel="noopener">Code</a>
+      <a href="https://dexscreener.com/robinhood/0x090980a62d5007f6190b04782d0ea690ab53c210" target="_blank" rel="noopener" title="$INSULA on DexScreener">Dex</a>
+      <a class="x" href="https://x.com/InsulaWorld" target="_blank" rel="noopener" aria-label="Insula World on X" title="@InsulaWorld on X">𝕏</a>
       <a class="pill" href="/island">Enter the island</a>
     </nav>
   </header>
@@ -144,6 +150,7 @@
       <span id="f-gdp"></span>
       <span id="f-trades"></span>
       <span>$INSULA 0x0909…c210</span>
+      <span class="f-links"><a href="https://dexscreener.com/robinhood/0x090980a62d5007f6190b04782d0ea690ab53c210" target="_blank" rel="noopener">Dex</a><a href="https://x.com/InsulaWorld" target="_blank" rel="noopener" aria-label="Insula World on X">𝕏</a></span>
       <span id="latest"></span>
     </div>
   </footer>
