@@ -36,6 +36,10 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.2s ease; cursor: default; }
   body.live #gl { opacity: 1; }
   body.live #still { opacity: 0; }
+  /* Where the live 3D will run, the still's framing would not match it, so the stage waits on the scene's own colours instead. */
+  .gl3d #still { background: radial-gradient(ellipse 30% 38% at 30% 48%, #0f4a2a55, #0000), radial-gradient(ellipse 22% 28% at 44% 78%, #0d3d6a55, #0000), radial-gradient(ellipse 22% 30% at 66% 22%, #3a2a7a44, #0000), radial-gradient(ellipse 26% 34% at 74% 62%, #7a3a1044, #0000), radial-gradient(ellipse 10% 14% at 52% 46%, #ccff0030, #0000), #03050a; }
+  .gl3d #still::after { content: 'Loading the worlds'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 500 12px 'JetBrains Mono', monospace; letter-spacing: .18em; text-transform: uppercase; color: #ffffff66; animation: hubwait 1.6s ease-in-out infinite; }
+  @keyframes hubwait { 50% { opacity: .35; } }
   #stage::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 34%; background: linear-gradient(0deg, #03050aee, #03050a00); pointer-events: none; }
   #stage::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 22%; background: linear-gradient(180deg, #03050acc, #03050a00); pointer-events: none; z-index: 1; }
 
@@ -111,6 +115,7 @@
 </head>
 <body>
 <section id="stage" aria-label="The worlds of Insula">
+  <script>try { if (!matchMedia('(max-width: 760px)').matches) { const c = document.createElement('canvas'); if (c.getContext('webgl2') || c.getContext('webgl')) document.documentElement.classList.add('gl3d'); } } catch {}</script>
   <div id="still" role="img" aria-label="The Insula worlds in space: the Island, the Deep under it, the Shipyard station and the Planet, around the INSULA core"></div>
   <canvas id="gl"></canvas>
   <header>

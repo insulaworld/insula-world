@@ -125,7 +125,7 @@ function connect() {
       setState(msg.state);
       const last = [...(msg.history || [])].reverse().find((e) => e.text);
       if (last) latest(last.text);
-      if (live3d && !scene3d) start3d(msg.world, msg.state).catch((e) => console.error('[hub]', e));
+      if (live3d && !scene3d) start3d(msg.world, msg.state).catch((e) => { console.error('[hub]', e); document.documentElement.classList.remove('gl3d'); });
     } else if (msg.type === 'state') setState(msg.state);
     else if (msg.type === 'event') onEvent(msg.event);
   };
