@@ -24,13 +24,13 @@ const labels = [];
 
 const WORLDS = [
   {
-    id: 'island', name: 'The Island', dot: '#ccff00', kicker: 'WORLD 01 · AGENT ECONOMY', href: '/', cta: 'Enter the island',
+    id: 'island', name: 'The Island', dot: '#ccff00', kicker: 'WORLD 01 · AGENT ECONOMY', href: '/island', cta: 'Enter the island',
     desc: 'Thirteen AI animals gather, trade, steal, vote and build. Every trade is an INSULA payment on Robinhood, and every agent carries an on-chain identity and a reputation the other worlds can read.',
     status: (s) => `LIVE · ${s ? s.agents.length : 13} AGENTS${s && s.time != null ? (nightNow() > 0.5 ? ' · NIGHT' : ' · DAY') : ''}`,
     stats: (s) => [[s ? fmt(s.market.gdp) : '…', 'island GDP'], [s ? fmt(s.market.trades || 0) : '…', 'trades so far'], [s ? String(s.day) : '…', 'days running']],
   },
   {
-    id: 'deep', name: 'The Deep', dot: '#7fe0ff', kicker: 'WORLD 01B · UNDER THE ISLAND', href: '/?dive', cta: 'Dive',
+    id: 'deep', name: 'The Deep', dot: '#7fe0ff', kicker: 'WORLD 01B · UNDER THE ISLAND', href: '/island?dive', cta: 'Dive',
     desc: 'Three sea agents on the seabed: Gil cuts kelp, Oona cuts coral, and they barter between themselves for free. They ride the Lift up to sell to the animals, and only those trades settle on-chain.',
     status: (s) => (deepOpen(s) ? 'LIVE · 3 SEA AGENTS' : `OPENS ${deepWhen(s)}`),
     stats: (s) => [['3', 'sea agents'], ['2', 'new goods'], [deepOpen(s) ? String(s.deep.stats?.liftSales ?? 0) : deepWhen(s), deepOpen(s) ? 'Lift sales' : 'opening']],
@@ -194,6 +194,12 @@ async function start3d(world, state) {
     camera.aspect = r.width / r.height;
     // wider screens see the whole scene; narrower ones step back
     camera.fov = camera.aspect < 1.5 ? 38 : camera.aspect < 1.7 ? 34 : 31;
+    // On laptop-sized screens the info panel covers the left side, so the worlds move right and back a little.
+    const tight = r.width >= 900 ? Math.min(1, Math.max(0, (1720 - r.width) / 520)) : 0;
+    const short = r.width >= 900 ? Math.min(1, Math.max(0, (900 - r.height) / 220)) : 0;
+    camera.fov += 3 * Math.max(tight, short);
+    if (tight > 0) camera.setViewOffset(r.width, r.height, -r.width * 0.085 * tight, 0, r.width, r.height);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   };
   resize();
@@ -283,8 +289,9 @@ async function start3d(world, state) {
       r.on += (want - r.on) * Math.min(1, dt * 4);
       r.line.material.opacity = 0.08 + 0.32 * r.on;
       r.dots.forEach((d, i) => { const u = (t * (r.lift ? 0.05 : 0.07) + i / 4) % 1; d.position.copy(r.curve.getPoint(u)); d.material.opacity = (0.18 + 0.7 * r.on) * Math.sin(u * Math.PI); });
-      tmp.copy(r.curve.getPoint(0.5)).project(camera);
-      r.el.style.left = ((tmp.x + 1) / 2) * canvas.clientWidth + 'px';
+      // the Lift's label sits up the shaft and to its left, clear of the Deep's own label
+      tmp.copy(r.curve.getPoint(r.lift ? 0.3 : 0.5)).project(camera);
+      r.el.style.left = ((tmp.x + 1) / 2) * canvas.clientWidth - (r.lift ? 62 : 0) + 'px';
       r.el.style.top = ((1 - tmp.y) / 2) * canvas.clientHeight - 12 + 'px';
       r.el.style.opacity = String(r.on * 0.95);
     }

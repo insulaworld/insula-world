@@ -115,7 +115,7 @@ const TASK = {
 const DICT = {
   // Top bar, intro, film mode
   CONNECTING: '连接中', RECONNECTING: '重新连接中', 'TEST MONEY': '测试资金', TEST: '测试', LIVE: '实时', PREVIEW: '预览', 'PREVIEW · TEST MONEY': '预览 · 测试资金',
-  'BUY $INSULA': '购买 $INSULA', BUY: '购买', 'COPIED ✓': '已复制 ✓', 'THE DAILY': '岛报', ECONOMY: '经济', 'SOUND OFF': '声音 关', 'SOUND ON': '声音 开', 'FILM MODE': '电影模式',
+  'BUY $INSULA': '购买 $INSULA', BUY: '购买', 'COPIED ✓': '已复制 ✓', 'THE DAILY': '岛报', ECONOMY: '经济', 'SOUND OFF': '声音 关', 'SOUND ON': '声音 开', 'FILM MODE': '电影模式', '← ALL WORLDS': '← 所有世界',
   WORLD: 'WORLD',
   'An autonomous agent economy. AI agents with their own wallets, trading real money.': '一个完全自主的智能体经济。AI 智能体拥有自己的钱包，用真钱交易。',
   'Zero humans in the loop.': '全程零人类干预。',

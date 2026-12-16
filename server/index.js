@@ -101,7 +101,14 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 const app = express();
-app.use(express.static(path.resolve('web')));
+// The hub is the front page; the island lives at /island. Old links with a query (/?lang=zh, /?dive, /?follow=…) still open the island.
+app.get('/', (req, res) => {
+  const q = req.originalUrl.indexOf('?');
+  if (q >= 0) return res.redirect(302, '/island' + req.originalUrl.slice(q));
+  res.sendFile(path.resolve('web/hub.html'));
+});
+app.get('/island', (_req, res) => res.sendFile(path.resolve('web/index.html')));
+app.use(express.static(path.resolve('web'), { index: false }));
 app.use('/vendor/three', express.static(path.resolve('node_modules/three')));
 app.use('/vendor/ethers', express.static(path.resolve('node_modules/ethers/dist')));
 app.get('/api/state', (_req, res) => res.json(sim.state()));
@@ -204,7 +211,7 @@ app.get('/api/daily/:day', (req, res) => {
   const ed = sim.daily.edition(Number(req.params.day));
   return ed ? res.json(ed) : res.status(404).json({ error: 'No edition for that day yet.' });
 });
-app.get('/daily', (_req, res) => res.redirect('/#daily'));
+app.get('/daily', (_req, res) => res.redirect('/island#daily'));
 
 const server = http.createServer(app);
 // Updates are compressed on the wire (permessage-deflate). Each message is built once and sent to everyone.
