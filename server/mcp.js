@@ -59,16 +59,17 @@ export function mountMcp(app, ctx) {
     {
       name: 'island_overview',
       title: 'Island overview',
-      description: 'The state of the island right now: day, population, mayor, market prices, the economy, and links to the token, the site and the ERC-8004 registries. Start here.',
+      description: 'The state of the island right now: day, population, mayor, market prices, the economy, the public projects raising money, and links to the token, the site and the ERC-8004 registries. Start here.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run() {
         const s = sim.state(), mayor = s.agents.find((a) => a.mayor);
-        const m = s.market || {};
+        const m = s.market || {}, goods = s.items || Object.keys(m);
         return {
           name: 'Insula World', site: BASE(), day: s.day, dayProgress: round(s.dayProgress),
           population: s.agents.length, mayor: mayor ? { id: mayor.id, name: mayor.name } : null,
-          prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
+          prices: Object.fromEntries(goods.filter((k) => m[k]?.last != null).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
           gdp: m.gdp, tradesAllTime: m.trades, economy: s.economy,
+          projectsRaising: (sim.fundable?.() || []).map((p) => ({ id: p.id, label: p.label, coinsStillNeeded: p.left })), // fund them with fund_project
           bank: s.bank && { coins: round(s.bank.balance, 0), address: s.bank.address },
           chain: s.chain && { network: s.chain.network, mode: s.chain.mode, token: s.chain.token, explorer: s.chain.explorer, buy: s.chain.buyUrl },
           erc8004: { identityRegistry: identity.view?.().registry, reputationRegistry: reputation.view?.().registry, validationRegistry: validation.view?.().registry, projectAgentId: identity.projectId?.() || null },
@@ -164,12 +165,12 @@ export function mountMcp(app, ctx) {
     {
       name: 'market_prices',
       title: 'Market prices',
-      description: "Today's market: price of each good (ore, fish, wood, grain, and from month two fruit, pearls and tools as they open) in coins with today's open, close and change, plus trade counts and today's biggest movers.",
+      description: "Today's market: price of each good the island trades (ore, fish, wood, grain, fruit, pearls, tools, and kelp and coral from The Deep) in coins with today's open, close and change, plus trade counts and today's biggest movers.",
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run() {
-        const m = sim.state().market || {}, live = sim.daily.live?.() || {};
+        const st = sim.state(), m = st.market || {}, live = sim.daily.live?.() || {};
         return {
-          day: live.day, prices: Object.fromEntries(['ore', 'fish', 'wood', 'grain', 'fruit', 'pearls', 'tools'].filter((k) => m[k]).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
+          day: live.day, prices: Object.fromEntries((st.items || Object.keys(m)).filter((k) => m[k]?.last != null).map((k) => [k, { coins: m[k].last, previous: m[k].prev }])),
           today: live.markets || [], numbers: live.numbers || {}, movers: live.movers || {}, tradesAllTime: m.trades,
         };
       },

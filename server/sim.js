@@ -32,7 +32,9 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DEF = Object.fromEntries(AGENT_DEFS.map((d) => [d.id, d]));
 
 // The mainland's appetite: every unit shipped lowers what it pays for that item; the glut fades over ~20 minutes.
-const GLUT = { ore: 30, fish: 50, wood: 60, grain: 60, fruit: 50, pearls: 20, tools: 15 };
+const GLUT = { ore: 30, fish: 50, wood: 60, grain: 60, fruit: 50, pearls: 20, tools: 15, kelp: 50, coral: 20 };
+// One boat carries at most this many gluts' worth, so a big hoard is sold over several trips as the price falls.
+const SHIP_LOADS = 2;
 const GLUT_FADE_MS = 20 * 60 * 1000;
 // Imports: the mainland always sells, but at a premium. Coins paid go back to the bank.
 const IMPORT_MARKUP = 1.6;
@@ -280,7 +282,7 @@ export class Sim {
     this.lastTaxDay = saved?.lastTaxDay ?? 0;
     this.stats = saved?.stats || { thefts: 0, caught: 0, taxes: 0, donations: 0 };
     this.takenPlots = new Set(saved?.takenPlots || []);
-    this.shipped = saved?.shipped || Object.fromEntries(ITEMS.map((i) => [i, 0]));
+    this.shipped = Object.fromEntries(ITEMS.map((i) => [i, Number.isFinite(saved?.shipped?.[i]) ? saved.shipped[i] : 0])); // older saves lack (or hold null for) the Deep goods
     for (const i of ITEMS) this.shipped[i] ??= 0;
     this.decisionSeq = saved?.decisionSeq || 1;
     this.decisionLog = new Map(); // recent decision records by id (older ones live in the decision files)
@@ -541,7 +543,8 @@ export class Sim {
   mainlandPrice(item) {
     this.#fadeGlut();
     const ship = this.weatherNow()?.ship ?? 1;
-    return Math.max(1, Math.round((MAINLAND[item] * this.exportBoost() * ship) / (1 + this.shipped[item] / GLUT[item])));
+    const p = Math.round((MAINLAND[item] * this.exportBoost() * ship) / (1 + (this.shipped[item] || 0) / (GLUT[item] || 30)));
+    return Number.isFinite(p) ? Math.max(1, p) : 1;
   }
   importPrice(item) { return Math.round(PRICES[item].fair * IMPORT_MARKUP * (this.weatherNow()?.boat ?? 1)); }
   // On short test days (fast mode, filming) builders work proportionally faster, so the whole month's
@@ -1038,7 +1041,7 @@ export class Sim {
     }
     for (const item of items) {
       // A shipment has to be worth at least MIN_SHIP coins: each one is a real transfer that costs gas.
-      if (agent.inv[item] > 0 && agent.inv[item] * this.mainlandPrice(item) >= MIN_SHIP && this.mainlandPrice(item) >= PRICES[item].fair * EXPORT_FLOOR) opts.push({ id: `export:${item}`, action: 'export', item, maxQty: agent.inv[item], label: `ship ${item} to the mainland at ${this.mainlandPrice(item)} each (price drops as more is shipped)` });
+      if (agent.inv[item] > 0 && agent.inv[item] * this.mainlandPrice(item) >= MIN_SHIP && this.mainlandPrice(item) >= PRICES[item].fair * EXPORT_FLOOR) opts.push({ id: `export:${item}`, action: 'export', item, maxQty: Math.min(agent.inv[item], (GLUT[item] || 30) * SHIP_LOADS), label: `ship ${item} to the mainland at ${this.mainlandPrice(item)} each (price drops as more is shipped)` });
       const ip = this.importPrice(item);
       if (coins >= ip * 2 && !RESOURCES[item].deep) opts.push({ id: `import:${item}`, action: 'import', item, maxQty: Math.min(20, Math.floor((coins - 50) / ip)), label: `buy ${item} from the mainland at ${ip} each (always in stock, but pricey)` });
     }
@@ -1407,7 +1410,7 @@ export class Sim {
   }
 
   async #export(agent, item, qty) {
-    const n = Math.min(qty, agent.inv[item]);
+    const n = Math.min(qty, agent.inv[item], (GLUT[item] || 30) * SHIP_LOADS);
     if (n <= 0) return;
     const dock = this.#dockSpot(agent);
     agent.task = `shipping ${item}`;

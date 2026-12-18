@@ -149,8 +149,10 @@ export class Passports {
       tradedToday: v.tradedToday, dailyCap: rules.dailyTradeCap,
       plaques: Object.values(this.sim.projects || {}).filter((p) => p.visitors?.[v.id]).map((p) => ({ project: p.id, coins: p.visitors[v.id], built: p.status === 'done' })),
       holdings: { inv: v.inv },
-      partners: [...tally.values()].sort((a, b) => b.trades - a.trades).slice(0, 6),
-      deals: feed.filter((e) => e.url).slice(-12).reverse().map((e) => ({ text: String(e.text || '').replace(`visitor ${v.id}`, v.name), amount: e.amount, kind: e.kind || null, ts: e.ts, url: e.url })),
+      // Most trades first, ties by volume; the page says how many more there are.
+      partners: [...tally.values()].sort((a, b) => b.trades - a.trades || (b.volume || 0) - (a.volume || 0)).slice(0, 8),
+      partnersTotal: tally.size,
+      deals: feed.filter((e) => e.url).slice(-12).reverse().map((e) => ({ text: String(e.text || '').replace(new RegExp(`\\bvisitor ${v.id}\\b`, 'gi'), v.name), amount: e.amount, kind: e.kind || null, ts: e.ts, url: e.url })),
       links: { api: `/api/passport/${encodeURIComponent(v.name.toLowerCase())}`, borders: '/borders' },
     };
   }

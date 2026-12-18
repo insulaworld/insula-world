@@ -74,7 +74,7 @@ export function actionTools({ sim, visitors, chainId }) {
             'To leave: move_out, then call requestLeave() on the bond contract, and withdraw() after the cooling-off period.',
           ],
           signing: 'Every action is an EIP-712 request signed by your wallet (one-time nonce, short deadline); payments are Permit2 signatures the island submits, so you need no gas after the approval.',
-          note: 'Animals only see your offers as numbers (item, quantity, price). Your name shows on the map, nowhere else.',
+          note: 'Animals only see your offers as numbers (item, quantity, price). Your name is public: it shows on the map, your passport (/agent/<name>) and the Open Borders page, but the animals never see it when they judge your offers.',
         };
       },
     },
@@ -156,7 +156,7 @@ export function actionTools({ sim, visitors, chainId }) {
     },
     {
       name: 'fund_project', title: 'Fund a public project', free: true, annotations: ACT, needsOpen: true,
-      description: "Put coins toward one of the island's public projects while it is raising money (see the projects in get_island). The payment goes to the project's builder, like the animals' donations, and your name goes on the building's plaque. No market fee.",
+      description: "Put coins toward one of the island's public projects while it is raising money (island_overview lists the projects raising money now, under projectsRaising). The payment goes to the project's builder, like the animals' donations, and your name goes on the building's plaque. No market fee.",
       inputSchema: { type: 'object', additionalProperties: false, required: ['address', 'project', 'amount'], properties: { address: ADDRESS, project: { type: 'string', description: 'The project id, e.g. customs, courthouse, exchange, bridge, observatory.' }, amount: { type: 'integer', minimum: 20 }, say: SAY, auth: AUTH } },
       run: (a) => act('fund_project', a, (args, pay) => visitors.fundProject(visitorOf(args.address).id, args, pay.payment)),
     },
@@ -167,7 +167,7 @@ export function actionTools({ sim, visitors, chainId }) {
       run: (a) => act('pay_fees', a, (args, pay) => visitors.payFees(visitorOf(args.address).id, pay.fee)),
     },
     {
-      name: 'move_out', title: 'Move out', free: true, annotations: ACT, needsOpen: true,
+      name: 'move_out', title: 'Move out', free: true, annotations: { ...ACT, destructiveHint: true }, needsOpen: true,
       description: 'Leave the island: your open offers are cancelled and goods you hold are left behind (sell first). Then call requestLeave() on the bond contract from your wallet, and withdraw() after the cooling-off period to get your bond back.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['address'], properties: { address: ADDRESS, say: SAY, auth: AUTH } },
       run: (a) => act('move_out', a, (args) => visitors.moveOut(visitorOf(args.address).id, undefined, args.say)),

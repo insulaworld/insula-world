@@ -23,6 +23,7 @@ import { BondWatch } from './bond-watch.js';
 import { REGISTRY as IDENTITY_REGISTRY } from './identity.js';
 
 const num = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : d);
+const r4 = (x) => Math.round(Number(x) * 1e4) / 1e4; // coin amounts: 4 decimals is plenty and keeps sums exact
 // Invite-only: when OB_ALLOW lists wallet addresses (comma-separated), only those can move in or claim gas.
 // Used for the soft launch (our own test agent) and later for invited builders.
 const ALLOW = new Set((process.env.OB_ALLOW || '').split(',').map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)));
@@ -172,12 +173,12 @@ export class Visitors {
   // Pay market fees owed (needs a signed payment for the total owed; see quote('pay_fees')).
   async payFees(vid, auth) {
     const v = this.#resident(vid);
-    const due = v.owed.reduce((t, f) => t + f.amount, 0);
+    const due = r4(v.owed.reduce((t, f) => t + f.amount, 0));
     if (!due) return { ok: true, paid: 0 };
     let res;
     try { res = await this.payer.collect({ from: v.address, legs: this.#feeLegs(due), memo: `Insula visitor ${v.id} | market fees owed`, auth }); }
     catch (e) { fail('payment_failed', e.message); }
-    v.stats.fees += due;
+    v.stats.fees = r4(v.stats.fees + due);
     this.#countFee(due);
     v.owed = [];
     return { ok: true, paid: due, tx: res.url || res.sig };
@@ -246,7 +247,7 @@ export class Visitors {
         return { fee: p.paymentTypedData(this.#feeAmounts(this.feeOf(Math.ceil(total * 1.5)))) };
       }
       case 'pay_fees': {
-        const due = v ? v.owed.reduce((t, f) => t + f.amount, 0) : 0;
+        const due = v ? r4(v.owed.reduce((t, f) => t + f.amount, 0)) : 0;
         if (!due) fail('nothing_owed', 'No fees owed.');
         return { fee: p.paymentTypedData(this.#feeAmounts(due)) };
       }
@@ -273,7 +274,7 @@ export class Visitors {
       v.inv = Object.fromEntries(ITEMS.map((i) => [i, 0]));
       v.avatar = null;
     })();
-    return { ok: true, left: res, leftBehind: held || null, owedFees: v.owed.reduce((t, f) => t + f.amount, 0) };
+    return { ok: true, left: res, leftBehind: held || null, owedFees: r4(v.owed.reduce((t, f) => t + f.amount, 0)) };
   }
 
   #resident(vid) {
@@ -290,7 +291,7 @@ export class Visitors {
     if (v.lastAt && now - v.lastAt < RULES.actionGapMs) fail('slow_down', `One request every ${RULES.actionGapMs / 1000}s.`);
     v.lastAt = now;
     if (v.owed.length && !this.payer.needsSignatures) await this.#settleOwed(v, auth);
-    if (v.owed.length) fail('fees_owed', `Pay the ${v.owed.reduce((t, f) => t + f.amount, 0)} $INSULA of market fees you owe first.`);
+    if (v.owed.length) fail('fees_owed', `Pay the ${r4(v.owed.reduce((t, f) => t + f.amount, 0))} $INSULA of market fees you owe first.`);
     if (busy && v.busy) fail('busy', `Busy: ${v.busy}.`);
     this.#rollDay(v);
     return v;
@@ -310,14 +311,15 @@ export class Visitors {
 
   // ---------- Fees ----------
 
-  feeOf(amount) { return Math.max(1, Math.round((amount * RULES.feeBps) / 10_000)); }
+  // Exactly 1% (the token has 18 decimals), kept to 4 decimals so amounts stay readable and add up.
+  feeOf(amount) { return r4((amount * RULES.feeBps) / 10_000); }
 
   // Always two legs, burned half first (it may be 0), so a signed payment lines up with them.
   // Half of every fee is burned; the rest goes to the bank, or (once the Customs House stands) to the mayor's
   // treasury, which spends it on public works.
   #feeLegs(fee) {
-    const burn = Math.floor(fee * RULES.burnShare);
-    return [{ to: BURN, amount: burn }, { to: this.#treasuryTo(), amount: fee - burn }];
+    const burn = r4(fee * RULES.burnShare);
+    return [{ to: BURN, amount: burn }, { to: this.#treasuryTo(), amount: r4(fee - burn) }];
   }
   #treasuryTo() {
     const mayor = this.sim.projectDone?.('customs') && this.sim.election?.mayorId?.();
@@ -328,10 +330,10 @@ export class Visitors {
   #feeAmounts(fee) { return this.#feeLegs(fee).map((l) => l.amount); }
 
   #countFee(fee, market = true) {
-    const burn = Math.floor(fee * RULES.burnShare);
-    if (market) this.totals.fees += fee;
-    this.totals.burned += burn;
-    if (this.#treasuryTo() !== 'bank') this.sim.election?.onTax?.(fee - burn);
+    const burn = r4(fee * RULES.burnShare);
+    if (market) this.totals.fees = r4(this.totals.fees + fee);
+    this.totals.burned = r4(this.totals.burned + burn);
+    if (this.#treasuryTo() !== 'bank') this.sim.election?.onTax?.(r4(fee - burn));
   }
 
   // A fee the visitor pays on its own (when it was paid, not paying: selling to an animal or the mainland).
@@ -340,7 +342,7 @@ export class Visitors {
   async #chargeFee(v, fee, what, auth) {
     try {
       const res = await this.payer.collect({ from: v.address, legs: this.#feeLegs(fee), memo: `Insula visitor ${v.id} | market fee: ${what}`, auth });
-      v.stats.fees += fee;
+      v.stats.fees = r4(v.stats.fees + fee);
       this.#countFee(fee);
       return res;
     } catch (e) {
@@ -351,11 +353,11 @@ export class Visitors {
   }
 
   async #settleOwed(v, auth) {
-    const due = v.owed.reduce((t, f) => t + f.amount, 0);
+    const due = r4(v.owed.reduce((t, f) => t + f.amount, 0));
     if (!due) return;
     try {
       await this.payer.collect({ from: v.address, legs: this.#feeLegs(due), memo: `Insula visitor ${v.id} | market fees owed`, auth });
-      v.stats.fees += due;
+      v.stats.fees = r4(v.stats.fees + due);
       this.#countFee(due);
       v.owed = [];
     } catch {}
@@ -367,12 +369,12 @@ export class Visitors {
       if (!v.owed.length) continue;
       const late = v.owed.filter((f) => Date.now() - f.at > RULES.feeGraceMs);
       if (!late.length || !this.payer.slash) continue;
-      const amount = late.reduce((t, f) => t + f.amount, 0);
+      const amount = r4(late.reduce((t, f) => t + f.amount, 0));
       try {
         await this.payer.slash({ address: v.address, legs: this.#feeLegs(amount), reason: 'unpaid-fees', memo: `Insula visitor ${v.id} | unpaid market fees from the bond` });
         v.owed = v.owed.filter((f) => !late.includes(f));
-        v.slashed = (v.slashed || 0) + amount; // shown on the visitor's passport
-        v.stats.fees += amount;
+        v.slashed = r4((v.slashed || 0) + amount); // shown on the visitor's passport
+        v.stats.fees = r4(v.stats.fees + amount);
         this.#countFee(amount);
         this.sim.log(`${amount} coins of unpaid market fees were taken from visitor ${v.id}'s bond.`);
       } catch (e) { this.sim.chainError(e, 'bond'); }
@@ -405,7 +407,7 @@ export class Visitors {
     if (side === 'sell') {
       if (v.inv[item] < qty) fail('not_enough', `You hold ${v.inv[item]} ${item}.`);
       v.inv[item] -= qty;
-    } else if (!(await this.payer.canPay({ from: v.address, amount: total + fee, auth, until: Date.now() + RULES.offerTtlMs }).catch((e) => fail('cannot_pay', e.message)))) fail('cannot_pay', `${total + fee} $INSULA (price plus the ${fee} fee) isn't available from your wallet.`);
+    } else if (!(await this.payer.canPay({ from: v.address, amount: r4(total + fee), auth, until: Date.now() + RULES.offerTtlMs }).catch((e) => fail('cannot_pay', e.message)))) fail('cannot_pay', `${r4(total + fee)} $INSULA (price plus the ${fee} fee) isn't available from your wallet.`);
     const o = { id: `O${this.offerSeq++}`, by: v.id, side, item, qty, price, fee, at: Date.now(), expires: Date.now() + RULES.offerTtlMs, status: 'open', taker: null, auth: auth ?? null };
     // Checked again here, in the same step that reserves it (another offer may have been posted during the payment check).
     try { this.#spend(v, total); } catch (e) { if (side === 'sell') v.inv[item] += qty; throw e; }
@@ -481,7 +483,10 @@ export class Visitors {
     return {
       option: { id: `vfill:${o.id}`, action: 'vfill', item: o.item, with: o.by, withName: `visitor ${o.by}`, offer: o },
       qty: o.qty, price: o.price, brain: 'rule', say: null,
-      thought: `Visitor ${o.by} posted ${o.qty} ${o.item} at ${o.price} each. ${j.thought.replace(/^(\d+) each /, '')} ${buying ? 'Buying' : 'Selling'} it.`.slice(0, 280),
+      // Built from the numbers, not by editing the rule brain's sentence (that left broken text in sealed records).
+      thought: (Number.isFinite(j.worth)
+        ? `Visitor ${o.by} posted ${o.qty} ${o.item} at ${o.price} each, ${(buying ? o.price <= j.worth : o.price >= j.worth) ? (buying ? 'under' : 'over') : 'close to'} what it's worth to me (~${j.worth}). ${buying ? 'Buying' : 'Selling'} it.`
+        : `Visitor ${o.by} posted ${o.qty} ${o.item} at ${o.price} each. ${buying ? 'Buying' : 'Selling'} it.`).slice(0, 280),
     };
   }
 
@@ -532,7 +537,7 @@ export class Visitors {
         agent.inv[o.item] -= o.qty;
         v.inv[o.item] += o.qty;
         o.status = 'done';
-        v.stats.fees += o.fee;
+        v.stats.fees = r4(v.stats.fees + o.fee);
         this.#countFee(o.fee);
         this.#done(v, agent, o, total, { type: 'trade', kind: o.item, item: o.item, from: v.id, to: agent.id, amount: total, qty: o.qty, price: o.price, text, visitor: v.id, decision: rec?.id || null, hash: rec?.hash || null, ...res });
         this.#say(v, null, `Thanks, ${agent.name}. Good ${o.item}.`);
@@ -579,7 +584,7 @@ export class Visitors {
           .catch((e) => fail('payment_failed', e.message));
         v.inv[o.item] += o.qty;
         o.status = 'done';
-        v.stats.fees += o.fee;
+        v.stats.fees = r4(v.stats.fees + o.fee);
         this.#countFee(o.fee);
         this.#v2v(v, owner, o, total, { type: 'trade', kind: o.item, item: o.item, from: v.id, to: owner.id, amount: total, qty: o.qty, price: o.price, text, visitor: v.id, ...res });
         await this.#chargeFee(owner, o.fee, `${o.id}, sold to ${v.id}`, o.auth);
@@ -632,7 +637,7 @@ export class Visitors {
       res = await this.payer.collect({ from: v.address, legs: [{ to: 'bank', amount: total }, ...this.#feeLegs(fee)], memo: `Insula visitor ${v.id} | ${text}`, auth });
     } catch (e) { v.day.coins -= total; fail('payment_failed', e.message); }
     v.inv[item] += qty;
-    v.stats.trades++; v.stats.volume += total; v.stats.fees += fee;
+    v.stats.trades++; v.stats.volume += total; v.stats.fees = r4(v.stats.fees + fee);
     this.#countFee(fee);
     this.totals.trades++; this.totals.volume += total;
     this.sim.recordTrade(null, 0, total);
@@ -818,7 +823,7 @@ export class Visitors {
     return {
       id: v.id, agentId: v.agentId, name: v.name, look: v.look, color: v.color, address: v.address,
       status: v.status, joinedAt: v.joinedAt, joinedDay: v.joinedDay, slashed: v.slashed || 0,
-      inv: { ...v.inv }, stats: { ...v.stats }, owedFees: v.owed.reduce((t, f) => t + f.amount, 0),
+      inv: { ...v.inv }, stats: { ...v.stats }, owedFees: r4(v.owed.reduce((t, f) => t + f.amount, 0)),
       tradedToday: v.day?.n === this.sim.genesisDay() ? v.day.coins : 0,
       accountUrl: this.sim.chain.accountUrl ? this.sim.chain.accountUrl(v.address) : null,
     };

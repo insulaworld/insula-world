@@ -158,7 +158,8 @@ function render(p) {
     ? `<table>${p.deals.map((d) => `<tr><td class="when">${ago(d.ts)}</td><td>${esc(d.text)}</td><td class="num">${link(d.url, 'tx ↗')}</td></tr>`).join('')}</table>`
     : '<p class="empty">No on-chain deals on record yet.</p>';
   const partners = p.partners.length
-    ? `<table>${p.partners.map((x) => `<tr><td>${x.id === 'mainland' ? esc(x.name) : `<a href="/agent/${encodeURIComponent(x.name.toLowerCase())}">${esc(x.name)}</a>`}</td><td class="num">${n(x.trades)} trades</td><td class="num">${x.trust != null ? `trust ${x.trust}` : x.volume != null ? `${n(x.volume)} $INSULA` : ''}</td></tr>`).join('')}</table>`
+    ? `<table>${p.partners.map((x) => `<tr><td>${x.id === 'mainland' ? esc(x.name) : `<a href="/agent/${encodeURIComponent(x.name.toLowerCase())}">${esc(x.name)}</a>`}</td><td class="num">${n(x.trades)} trade${x.trades === 1 ? '' : 's'}</td><td class="num">${x.trust != null ? `trust ${x.trust}` : x.volume != null ? `${n(x.volume)} $INSULA` : ''}</td></tr>`).join('')}</table>`
+      + (p.partnersTotal > p.partners.length ? `<p class="empty" style="margin-top:6px">and ${p.partnersTotal - p.partners.length} more</p>` : '')
     : '<p class="empty">No partners on record yet.</p>';
   const ratings = rep?.recent?.length
     ? `<table>${rep.recent.map((r) => `<tr><td class="when">Day ${esc(r.day)}</td><td>${esc(r.summary)}</td><td class="num">${r.value}${r.tx ? ' · ' + link(r.tx, 'tx ↗') : ''}</td></tr>`).join('')}</table>`

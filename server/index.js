@@ -101,6 +101,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 const app = express();
+app.disable('x-powered-by');
 // The hub is the front page; the island lives at /island. Old links with a query (/?lang=zh, /?dive, /?follow=…) still open the island.
 app.get('/', (req, res) => {
   const q = req.originalUrl.indexOf('?');
@@ -469,6 +470,13 @@ app.get(['/agent', '/agent/:who'], (req, res) => {
   const tags = `<meta property="og:type" content="profile" /><meta property="og:site_name" content="Insula World" /><meta property="og:title" content="${attr(m.title)}" /><meta property="og:description" content="${attr(m.desc)}" /><meta property="og:image" content="${attr(m.image)}" /><meta property="og:url" content="${attr(m.url)}" /><meta name="twitter:card" content="summary" /><meta name="twitter:site" content="@InsulaWorld" /><meta name="twitter:title" content="${attr(m.title)}" /><meta name="twitter:description" content="${attr(m.desc)}" /><meta name="twitter:image" content="${attr(m.image)}" />`;
   html = html.replace(/<title>[^<]*<\/title>/, `<title>${attr(m.title)}</title>`).replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${attr(m.desc)}" />`).replace('</head>', `${tags}\n</head>`);
   res.type('html').send(html);
+});
+
+// Not found: JSON for the API, a small page with the way home for everything else. (Keep these after every route.)
+app.use('/api', (req, res) => res.status(404).json({ error: `No API route at ${req.method} ${req.originalUrl.split('?')[0]}.`, docs: '/mcp-info' }));
+app.use((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(404).json({ error: 'Not found.' });
+  res.status(404).type('html').send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found · Insula World</title><link rel="icon" href="/favicon.svg"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c1016;color:#e8edf3;font:16px/1.5 system-ui,sans-serif;text-align:center}a{color:#d4f05a}h1{font-size:28px;margin:0 0 8px}</style></head><body><main><h1>Nothing here.</h1><p>That page doesn\'t exist on Insula.</p><p><a href="/">All worlds</a> · <a href="/island">The island</a></p></main></body></html>');
 });
 
 sim.on((e) => { if (e.type === 'chainError') chainErrors++; });

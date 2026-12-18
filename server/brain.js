@@ -58,7 +58,7 @@ export const llmUsage = () => ({ calls: llmCalls, ...usage });
 export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const r = Math.round;
-const ml = (ctx, item) => ctx.mainland?.[item] ?? MAINLAND[item];
+const ml = (ctx, item) => { const v = ctx.mainland?.[item]; return Number.isFinite(v) ? v : MAINLAND[item]; };
 
 // ---------- LLM plumbing ----------
 
@@ -699,7 +699,7 @@ export function judgeOffer(agent, ctx, buying, item, qty, price) {
   if (!buying && (ctx.self.inv[item] || 0) < qty) return { ok: false, thought: `I don't have ${qty} ${item}.` };
   if (!buying && ctx.role === 'builder' && ctx.myJobs?.some((j) => (j[item] || 0) > 0)) return { ok: false, thought: `My ${item} is for a job.` };
   const r = ruleRespond(agent, buying, item, price, ctx);
-  return { ok: r.decision === 'accept', thought: r.thought };
+  return { ok: r.decision === 'accept', thought: r.thought, worth: Math.round(valueOf(agent, ctx, item)) };
 }
 
 function ruleRespond(agent, buying, item, price, ctx, grudge = false) {

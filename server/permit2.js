@@ -113,7 +113,7 @@ export class Permit2Payer {
     this.needsSignatures = true;
   }
 
-  units(coins) { return parseUnits(String(coins), this.decimals); }
+  units(coins) { return parseUnits(Number(coins).toFixed(Math.min(6, this.decimals)), this.decimals); } // fees can be fractional (1% exactly)
   #addr(to) {
     if (to === 'bank' || this.chain.wallets?.[to]) return getAddress(this.chain.addressOf(to));
     if (isAddress(to)) return getAddress(to);

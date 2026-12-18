@@ -151,8 +151,9 @@ const delta = (a, b, suffix = '') => { const d = a - b; if (!isFinite(d) || !b) 
   ].map(([b, s, d]) => `<div class="kpi"><b>${b}${d}</b><span>${s}</span></div>`).join('');
   const max = Math.max(1, ...byDay.map((d) => d.trades));
   $('bars').innerHTML = byDay.map((d) => `<div class="col"><span class="tip">Day ${d.day}: ${fmt(d.trades)} trades</span><div class="b ${d.day === day ? 'part' : ''}" style="height:${(d.trades / max) * 100}%"></div><span class="lbl">D${d.day}</span></div>`).join('');
-  const eras = (state.eras || []).filter((e) => e.unlocked && e.day >= from && e.day <= day);
-  const next = (state.eras || []).filter((e) => !e.unlocked).slice(0, 2);
+  // Era days are stored 0-based; the island timeline shows them 1-based, so this page does too.
+  const eras = (state.eras || []).map((e) => ({ ...e, day: e.day + 1 })).filter((e) => e.unlocked && e.day >= from && e.day <= day);
+  const next = (state.eras || []).filter((e) => !e.unlocked).slice(0, 2).map((e) => ({ ...e, day: e.day + 1 }));
   $('eras').innerHTML = eras.map((e) => `<li><time>Day ${e.day}</time><span><b>${esc(e.title)}</b>. ${esc(e.summary)}</span></li>`).join('') + next.map((e) => `<li><time>Next</time><span class="fine"><b>${esc(e.title)}</b>, Day ${e.day}${e.progress?.pct != null ? ` · gate ${e.progress.pct}%` : ''}</span></li>`).join('') || '<li class="empty">Nothing this week.</li>';
   const rows = Object.entries(now.coins || {}).map(([id, c]) => ({ id, c, d: c - ((base.coins || {})[id] ?? c) })).sort((a, b) => b.d - a.d);
   $('movers').innerHTML = rows.map((r) => `<tr><td><a href="/agent/${r.id}">${esc(names[r.id] || r.id)}</a></td><td class="num">${fmt(r.c)}</td><td class="num ${r.d >= 0 ? 'up' : 'down'}">${r.d >= 0 ? '+' : ''}${fmt(r.d)}</td></tr>`).join('');
