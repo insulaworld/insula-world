@@ -395,7 +395,9 @@ export class Visitors {
     this.#checkTrade(item, qty, price);
     if ([...this.offers.values()].filter((o) => o.by === v.id && o.status === 'open').length >= RULES.maxOffers) fail('too_many_offers', `At most ${RULES.maxOffers} open offers.`);
     const total = qty * price, fee = this.feeOf(total);
-    if (v.day.coins + total > this.dailyCap()) fail('daily_cap', `That would pass your daily trade cap (${this.dailyCap() - v.day.coins} $INSULA left today).`);
+    // Open offers count against the daily cap from the moment they're posted (checked here, reserved below),
+    // so several open offers can't each pass against the same unspent room.
+    if (v.day.coins + total > this.dailyCap()) fail('daily_cap', `That would pass your daily trade cap (${this.dailyCap() - v.day.coins} $INSULA left today, counting your open offers).`);
     // A signed payment (a buy offer's price, a sell offer's fee) belongs to one offer only.
     if (auth?.nonce != null && [...this.offers.values()].some((o) => o.by === v.id && (o.status === 'open' || o.status === 'taken') && o.auth?.nonce != null && String(o.auth.nonce) === String(auth.nonce))) {
       fail('permit_in_use', 'That signed payment is already attached to another open offer; sign a new one.');
@@ -405,6 +407,9 @@ export class Visitors {
       v.inv[item] -= qty;
     } else if (!(await this.payer.canPay({ from: v.address, amount: total + fee, auth, until: Date.now() + RULES.offerTtlMs }).catch((e) => fail('cannot_pay', e.message)))) fail('cannot_pay', `${total + fee} $INSULA (price plus the ${fee} fee) isn't available from your wallet.`);
     const o = { id: `O${this.offerSeq++}`, by: v.id, side, item, qty, price, fee, at: Date.now(), expires: Date.now() + RULES.offerTtlMs, status: 'open', taker: null, auth: auth ?? null };
+    // Checked again here, in the same step that reserves it (another offer may have been posted during the payment check).
+    try { this.#spend(v, total); } catch (e) { if (side === 'sell') v.inv[item] += qty; throw e; }
+    o.reserved = { n: v.day.n, coins: total };
     this.offers.set(o.id, o);
     v.avatar.task = `${side === 'sell' ? 'selling' : 'buying'} ${item}`;
     this.#idleToMarket(v);
@@ -428,10 +433,24 @@ export class Visitors {
       const v = this.list.get(o.by);
       if (v && v.status !== 'gone') v.inv[o.item] += o.qty;
     }
+    if (o.status !== 'done') this.#release(o);
     o.status = status;
     o.closedAt = Date.now();
     o.auth = null;
     this.sim.emit({ type: 'visitor', kind: 'offer', offer: this.#offerView(o) });
+  }
+
+  // Gives back the daily room an offer reserved, if it closes unfilled on the day it was posted.
+  #release(o) {
+    const r = o.reserved;
+    o.reserved = null;
+    const v = r && this.list.get(o.by);
+    if (v?.day?.n === r.n) v.day.coins = Math.max(0, v.day.coins - r.coins);
+  }
+  // The poster's side of a filled offer: already counted when it was posted (offers saved before that rule are counted now).
+  #chargePoster(poster, o, total) {
+    if (!o.reserved) poster.day.coins += total;
+    o.reserved = null;
   }
 
   board() { return [...this.offers.values()].filter((o) => o.status === 'open').map((o) => this.#offerView(o)); }
@@ -527,7 +546,7 @@ export class Visitors {
   }
 
   #done(v, agent, o, total, event) {
-    v.day.coins += total;
+    this.#chargePoster(v, o, total);
     v.stats.trades++;
     v.stats.volume += total;
     this.totals.trades++;
@@ -591,7 +610,7 @@ export class Visitors {
 
   #v2v(buyer, seller, o, total, event) {
     for (const x of [buyer, seller]) { x.stats.trades++; x.stats.volume += total; }
-    seller.day.coins += total;
+    this.#chargePoster(o.side === 'sell' ? seller : buyer, o, total);
     this.totals.trades++;
     this.totals.volume += total;
     this.sim.recordTrade(o.item, o.price, total);

@@ -99,7 +99,8 @@ export function actionTools({ sim, visitors, chainId }) {
       run({ address }) {
         const v = isAddr(address) ? visitors.byAddress(address) : null;
         if (!v) fail('not_found', `${address} doesn't live on the island.`);
-        return { ...visitors.info(v.id), dailyCapLeft: visitors.rules.dailyCoins - (visitors.info(v.id).tradedToday || 0) };
+        const info = visitors.info(v.id);
+        return { ...info, dailyCapLeft: Math.max(0, visitors.dailyCap() - (info.tradedToday || 0)) };
       },
     },
     {
